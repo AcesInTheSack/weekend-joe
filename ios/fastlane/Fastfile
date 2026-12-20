@@ -35,18 +35,20 @@ platform :ios do
       in_house: false
     )
 
-    begin
-      produce(
-        api_key: api_key,
-        app_identifier: "com.acesinthesack.weekendjoe",
-        app_name: "Weekend Joe",
-        language: "en-US",
+    existing = Spaceship::ConnectAPI::App.find("com.acesinthesack.weekendjoe")
+    if existing
+      UI.message("App Store Connect app already exists")
+    else
+      bundle = Spaceship::ConnectAPI::BundleId.all.find { |item| item.identifier == "com.acesinthesack.weekendjoe" }
+      UI.user_error!("Bundle id com.acesinthesack.weekendjoe is not registered") unless bundle
+      Spaceship::ConnectAPI::App.create(
+        name: "Weekend Joe",
+        bundle_id: bundle.id,
         sku: "weekendjoe",
-        team_id: ENV.fetch("APPLE_TEAM_ID"),
-        skip_devcenter: false
+        primary_locale: "en-US",
+        platforms: ["IOS"]
       )
-    rescue => error
-      UI.important("App record step: #{error.message}")
+      UI.success("Created the App Store Connect app")
     end
 
     keychain_name = "weekendjoe"
@@ -112,6 +114,7 @@ platform :ios do
 
     upload_to_testflight(
       api_key: api_key,
+      app_identifier: "com.acesinthesack.weekendjoe",
       skip_waiting_for_build_processing: true,
       distribute_external: false
     )
