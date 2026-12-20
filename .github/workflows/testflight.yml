@@ -23,11 +23,6 @@ jobs:
       - name: Build the game
         run: npm run build:ios
 
-      - name: App icon and splash
-        run: |
-          pip3 install pillow
-          python3 scripts/make-ios-brand.py
-
       - name: Sync iOS
         run: npx cap sync ios
 
