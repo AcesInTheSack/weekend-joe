@@ -1,5 +1,21 @@
 default_platform(:ios)
 
+def distribution_certs
+  Spaceship::ConnectAPI::Certificate.all.select do |cert|
+    type = cert.certificate_type.to_s
+    type.include?("DISTRIBUTION") && !type.include?("DEVELOPMENT") && !type.include?("DEVELOPER_ID")
+  end
+end
+
+def revoke_oldest_distribution_cert
+  certs = distribution_certs
+  UI.user_error!("No distribution certificate to revoke, and Apple will not issue another one.") if certs.empty?
+
+  victim = certs.min_by { |cert| cert.expiration_date.to_s }
+  UI.important("Revoking #{victim.certificate_type} #{victim.id} (expires #{victim.expiration_date}) so this build can sign.")
+  victim.delete!
+end
+
 platform :ios do
   desc "Sign Weekend Joe and upload an internal TestFlight build"
   lane :beta do
@@ -7,6 +23,14 @@ platform :ios do
       key_id: ENV.fetch("APP_STORE_CONNECT_KEY_ID"),
       issuer_id: ENV.fetch("APP_STORE_CONNECT_ISSUER_ID"),
       key_filepath: ENV.fetch("API_KEY_PATH"),
+      duration: 1200,
+      in_house: false
+    )
+
+    Spaceship::ConnectAPI.token = Spaceship::ConnectAPI::Token.create(
+      key_id: api_key[:key_id],
+      issuer_id: api_key[:issuer_id],
+      filepath: api_key[:key_filepath] || ENV.fetch("API_KEY_PATH"),
       duration: 1200,
       in_house: false
     )
@@ -25,11 +49,25 @@ platform :ios do
       UI.important("App record step: #{error.message}")
     end
 
-    cert(
-      api_key: api_key,
-      team_id: ENV.fetch("APPLE_TEAM_ID"),
-      development: false
-    )
+    created = false
+    3.times do |attempt|
+      begin
+        cert(
+          api_key: api_key,
+          team_id: ENV.fetch("APPLE_TEAM_ID"),
+          development: false
+        )
+        created = true
+        break
+      rescue => error
+        message = error.message.to_s
+        raise error unless message.include?("maximum number") || message.include?("already have a current")
+
+        UI.important("Certificate limit hit on attempt #{attempt + 1}. #{message}")
+        revoke_oldest_distribution_cert
+      end
+    end
+    UI.user_error!("Could not create a distribution certificate") unless created
 
     sigh(
       api_key: api_key,
