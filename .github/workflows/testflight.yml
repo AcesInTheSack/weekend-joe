@@ -43,7 +43,7 @@ jobs:
         run: brew install fastlane
 
       - name: Upload to TestFlight
-        timeout-minutes: 40
+        timeout-minutes: 25
         env:
           CI: "true"
           FASTLANE_SKIP_UPDATE_CHECK: "1"

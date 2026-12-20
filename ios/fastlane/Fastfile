@@ -49,13 +49,29 @@ platform :ios do
       UI.important("App record step: #{error.message}")
     end
 
+    keychain_name = "weekendjoe"
+    keychain_password = "weekendjoe-ci"
+    keychain_path = File.expand_path("~/Library/Keychains/#{keychain_name}-db")
+
+    create_keychain(
+      name: keychain_name,
+      password: keychain_password,
+      default_keychain: true,
+      unlock: true,
+      timeout: 3600,
+      lock_when_sleeps: false,
+      add_to_search_list: true
+    )
+
     created = false
     3.times do |attempt|
       begin
         cert(
           api_key: api_key,
           team_id: ENV.fetch("APPLE_TEAM_ID"),
-          development: false
+          development: false,
+          keychain_path: keychain_path,
+          keychain_password: keychain_password
         )
         created = true
         break
@@ -68,6 +84,9 @@ platform :ios do
       end
     end
     UI.user_error!("Could not create a distribution certificate") unless created
+
+    sh("security", "set-key-partition-list", "-S", "apple-tool:,apple:,codesign:", "-s", "-k", keychain_password, keychain_path)
+    sh("security", "find-identity", "-v", "-p", "codesigning", keychain_path)
 
     sigh(
       api_key: api_key,
@@ -87,7 +106,7 @@ platform :ios do
     build_app(
       project: "App/App.xcodeproj",
       scheme: "App",
-      export_method: "app-store",
+      export_method: "app-store-connect",
       export_team_id: ENV.fetch("APPLE_TEAM_ID")
     )
 
