@@ -1,0 +1,320 @@
+import { ChevronLeft, Lock, Play, RotateCcw, Star, Volume2, VolumeX } from "lucide-react";
+import { BACKYARD_CHAPTERS, CHAPTER_SIZE, LEVELS } from "@/game/levels";
+import { useWeekendJoe, type Piece } from "@/game/use-game";
+
+export function WeekendJoe() {
+  const game = useWeekendJoe();
+  const total = LEVELS.length;
+  const done = game.save.stars.filter((star) => star > 0).length;
+  const lowMoves = game.moves <= 5;
+  const lastBuilt = game.save.stars.reduce((found, star, index) => (star > 0 ? index : found), -1);
+  const yardDone = done >= total;
+  const growthLine = yardDone
+    ? "The backyard is done."
+    : lastBuilt < 0
+      ? "Nothing's in the grass yet. The fire pit goes first."
+      : `${LEVELS[lastBuilt].reward} That's ${done} in the yard.`;
+
+  return (
+    <main className="stage">
+      <div className="phone">
+        {game.screen === "title" ? (
+          <section className="screen title-screen">
+            <div className="hero-stack">
+              <img className="hero-joe" src="/art/joe.png" alt="Weekend Joe holding a spatula" />
+              <h1 className="wordmark">
+                Weekend Joe
+                <span>Backyard Builder</span>
+              </h1>
+              <p className="tagline">Match the gear. Build the Saturday.</p>
+              <p className="fine">
+                {done} of {total} backyard projects · best {game.save.best.toLocaleString()} pts
+              </p>
+            </div>
+            <div className="panel">
+              <h2>How a weekend works</h2>
+              <ol className="steps">
+                <li>
+                  <span className="step-num">1</span>
+                  Swap neighbors. Only a real match sticks.
+                </li>
+                <li>
+                  <span className="step-num">2</span>
+                  Line up 4 for a stripe, 5 for a backyard bomb.
+                </li>
+                <li>
+                  <span className="step-num">3</span>
+                  Hit the Weekend Points goal before the moves run out.
+                </li>
+              </ol>
+              <div className="actions">
+                <button className="btn" type="button" onClick={game.playFrontier}>
+                  <Play className="icon" aria-hidden="true" />
+                  Start the weekend
+                </button>
+                <button className="btn btn-sun" type="button" onClick={game.openYard}>
+                  Backyard projects
+                </button>
+                <button className="btn btn-ink" type="button" onClick={game.toggleMute}>
+                  {game.save.muted ? <VolumeX className="icon" /> : <Volume2 className="icon" />}
+                  {game.save.muted ? "Sound off" : "Sound on"}
+                </button>
+              </div>
+            </div>
+          </section>
+        ) : null}
+
+        {game.screen === "yard" ? (
+          <section className="screen sheet">
+            <div className="topbar">
+              <button className="icon-btn" type="button" onClick={game.openTitle} aria-label="Back to title">
+                <ChevronLeft />
+              </button>
+              <div>
+                <h1>Joe's backyard</h1>
+                <p className="progress-copy">
+                  {done} of {total} built · {game.save.lifetime.toLocaleString()} lifetime pts
+                </p>
+              </div>
+              <button
+                className="icon-btn"
+                type="button"
+                onClick={game.toggleMute}
+                aria-label={game.save.muted ? "Unmute" : "Mute"}
+                aria-pressed={game.save.muted}
+              >
+                {game.save.muted ? <VolumeX /> : <Volume2 />}
+              </button>
+            </div>
+            <div className="level-list">
+              <section className="growth" aria-label="Yard growth">
+                <div className="growth-head">
+                  <h2>Yard growth</h2>
+                  <p>{done} of {total} in the grass</p>
+                </div>
+                <div className="growth-grid">
+                  {LEVELS.map((level, index) => {
+                    const built = (game.save.stars[index] ?? 0) > 0;
+                    return (
+                      <div key={level.id} className={built ? "growth-slot is-built" : "growth-slot"}>
+                        {built ? <img src={level.prop} alt={level.name} /> : <span>{level.id}</span>}
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="joe-line">
+                  <img className="joe-chip" src="/art/joe.png" alt="" />
+                  <p>{growthLine}</p>
+                </div>
+              </section>
+              {BACKYARD_CHAPTERS.map((chapter, chapterIndex) => {
+                const start = chapterIndex * CHAPTER_SIZE;
+                const slice = LEVELS.slice(start, start + CHAPTER_SIZE);
+                return (
+                  <section className="chapter" key={chapter}>
+                    <h2>{chapter}</h2>
+                    {slice.map((level, offset) => {
+                      const index = start + offset;
+                      const locked = index + 1 > game.save.unlocked;
+                      const stars = game.save.stars[index] ?? 0;
+                      const current = index + 1 === game.save.unlocked;
+                      return (
+                        <button
+                          key={level.id}
+                          type="button"
+                          className={current ? "level-card is-current" : "level-card"}
+                          disabled={locked}
+                          onClick={() => void game.startLevel(index)}
+                        >
+                          <span className="level-index">
+                            {locked ? <Lock /> : <img src={level.prop} alt="" />}
+                          </span>
+                          <span>
+                            <strong>{level.name}</strong>
+                            <small>
+                              {level.goal.toLocaleString()} pts · {level.moves} moves
+                              {level.weeds > 0 ? ` · ${level.weeds} weeds` : ""}
+                            </small>
+                            <em>{locked ? "Finish the last project first." : level.reward}</em>
+                          </span>
+                          <Stars count={stars} />
+                        </button>
+                      );
+                    })}
+                  </section>
+                );
+              })}
+            </div>
+          </section>
+        ) : null}
+
+        {game.screen === "play" ? (
+          <section className="screen">
+            <div className="topbar">
+              <button className="icon-btn" type="button" onClick={game.openYard} aria-label="Back to backyard">
+                <ChevronLeft />
+              </button>
+              <div>
+                <h1>{game.level.name}</h1>
+                <p>Backyard · {game.level.id} of {total}</p>
+              </div>
+              <button
+                className="icon-btn"
+                type="button"
+                onClick={game.toggleMute}
+                aria-label={game.save.muted ? "Unmute" : "Mute"}
+                aria-pressed={game.save.muted}
+              >
+                {game.save.muted ? <VolumeX /> : <Volume2 />}
+              </button>
+            </div>
+            <div className="stat-row">
+              <div className={lowMoves ? "stat is-low" : "stat"}>
+                <span>Moves</span>
+                <b>{game.moves}</b>
+              </div>
+              <div className="stat">
+                <span>Weekend points</span>
+                <b>{game.score.toLocaleString()}</b>
+              </div>
+            </div>
+            <div>
+              <div className="goal-label">
+                <span>Goal {game.level.goal.toLocaleString()}</span>
+                <span>{game.goalPct}%</span>
+              </div>
+              <div
+                className="goal-track"
+                role="progressbar"
+                aria-valuemin={0}
+                aria-valuemax={game.level.goal}
+                aria-valuenow={Math.min(game.score, game.level.goal)}
+                aria-label="Weekend points toward the goal"
+                style={{ ["--progress" as string]: `${game.goalPct}%` }}
+              >
+                <div className="goal-fill" />
+              </div>
+            </div>
+            <div className="joe-line">
+              <img className="joe-chip" src="/art/joe.png" alt="" />
+              <p aria-live="polite">{game.message}</p>
+            </div>
+            <div className="board-wrap">
+              <div className={game.shaking ? "board-shell is-shaking" : "board-shell"}>
+                <div className="board">
+                  <div
+                    className="board-grid"
+                    role="application"
+                    aria-label="Match three board. Drag a tile into a neighbor to swap."
+                    onPointerDown={game.onPointerDown}
+                    onPointerMove={game.onPointerMove}
+                    onPointerUp={game.onPointerUp}
+                    onPointerCancel={game.onPointerUp}
+                  >
+                    {game.pieces.map((piece) => (
+                      <Tile
+                        key={piece.id}
+                        piece={piece}
+                        selected={game.selected?.r === piece.r && game.selected?.c === piece.c}
+                      />
+                    ))}
+                    {game.floaters.map((floater) => (
+                      <span
+                        key={floater.id}
+                        className="floater"
+                        style={{
+                          ["--x" as string]: `${((floater.x + 0.5) / 8) * 100}%`,
+                          ["--y" as string]: `${((floater.y + 0.5) / 8) * 100}%`,
+                        }}
+                        onAnimationEnd={() => game.dismissFloater(floater.id)}
+                      >
+                        {floater.text}
+                      </span>
+                    ))}
+                    {game.sparks.map((spark) => (
+                      <span
+                        key={spark.id}
+                        className="spark"
+                        style={{
+                          ["--x" as string]: `${((spark.x + 0.5) / 8) * 100}%`,
+                          ["--y" as string]: `${((spark.y + 0.5) / 8) * 100}%`,
+                          ["--dx" as string]: `${spark.dx}px`,
+                          ["--dy" as string]: `${spark.dy}px`,
+                        }}
+                        onAnimationEnd={() => game.dismissSpark(spark.id)}
+                      />
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+            {game.result ? (
+              <div className="modal-back">
+                <div className="modal" role="dialog" aria-modal="true" aria-labelledby="result-title">
+                  <img className="modal-joe" src="/art/joe.png" alt="" />
+                  {game.result.kind === "win" ? (
+                    <img className="reward-prop" src={game.level.prop} alt="" />
+                  ) : null}
+                  <h2 id="result-title">{game.result.kind === "win" ? "Project done" : "Out of Saturday"}</h2>
+                  <p className="reward">{game.result.reward}</p>
+                  {game.result.kind === "win" ? <Stars count={game.result.stars} /> : null}
+                  <p className="score-pop">{game.result.score.toLocaleString()}</p>
+                  <p>
+                    {game.result.kind === "win"
+                      ? `Includes ${game.result.bonus.toLocaleString()} leftover-move bonus`
+                      : `${game.score.toLocaleString()} of ${game.level.goal.toLocaleString()} needed`}
+                  </p>
+                  <div className="modal-actions">
+                    {game.result.kind === "win" && game.levelIndex < LEVELS.length - 1 ? (
+                      <button className="btn" type="button" onClick={() => void game.startLevel(game.levelIndex + 1)}>
+                        <Play className="icon" aria-hidden="true" />
+                        Next project
+                      </button>
+                    ) : null}
+                    <button className="btn btn-sun" type="button" onClick={() => void game.startLevel(game.levelIndex)}>
+                      <RotateCcw className="icon" aria-hidden="true" />
+                      {game.result.kind === "win" ? "Play it again" : "Retry"}
+                    </button>
+                    <button className="btn btn-ink" type="button" onClick={game.openYard}>
+                      Projects
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : null}
+          </section>
+        ) : null}
+      </div>
+    </main>
+  );
+}
+
+function Tile({ piece, selected }: { piece: Piece; selected: boolean }) {
+  return (
+    <div
+      className="tile"
+      data-selected={selected ? "true" : "false"}
+      data-hint={piece.hint ? "true" : "false"}
+      data-land={piece.land ? "true" : "false"}
+      data-blocker={piece.blocker ? "true" : "false"}
+      data-special={piece.special ?? "none"}
+      style={{ transform: `translate(${piece.x * 100}%, ${piece.y * 100}%) scale(${piece.scale})` }}
+      aria-hidden="true"
+    >
+      <div className="tile-face">
+        <img src={`/art/tile-${piece.kind}.png`} alt="" />
+        {piece.special ? <span className="special-glint" /> : null}
+      </div>
+    </div>
+  );
+}
+
+function Stars({ count }: { count: number }) {
+  return (
+    <span className="stars" aria-label={`${count} of 3 stars`}>
+      {[0, 1, 2].map((index) => (
+        <Star key={index} className={index < count ? "is-on" : undefined} aria-hidden="true" />
+      ))}
+    </span>
+  );
+}
