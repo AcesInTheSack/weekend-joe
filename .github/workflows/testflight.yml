@@ -38,13 +38,21 @@ jobs:
           mkdir -p "$RUNNER_TEMP/private_keys"
           printf '%s\n' "$APP_STORE_CONNECT_API_KEY" > "$RUNNER_TEMP/private_keys/AuthKey_${APP_STORE_CONNECT_KEY_ID}.p8"
 
+      - name: Install Fastlane
+        timeout-minutes: 15
+        run: brew install fastlane
+
       - name: Upload to TestFlight
+        timeout-minutes: 40
         env:
+          CI: "true"
+          FASTLANE_SKIP_UPDATE_CHECK: "1"
+          FASTLANE_DISABLE_ANIMATION: "1"
+          FASTLANE_HIDE_CHANGELOG: "1"
           APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           API_KEY_PATH: ${{ runner.temp }}/private_keys/AuthKey_${{ secrets.APP_STORE_CONNECT_KEY_ID }}.p8
         run: |
-          gem install fastlane --no-document
           cd ios
-          fastlane ios beta
+          fastlane ios beta --verbose
