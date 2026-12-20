@@ -5,7 +5,7 @@ on:
 
 jobs:
   testflight:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -29,6 +29,18 @@ jobs:
       - name: Set build number
         run: |
           sed -i '' "s/CURRENT_PROJECT_VERSION = 1;/CURRENT_PROJECT_VERSION = ${{ github.run_number }};/g" ios/App/App.xcodeproj/project.pbxproj
+
+      - name: Select Xcode 26 or newer
+        run: |
+          xcode_app="$(ls -d /Applications/Xcode_2*.app 2>/dev/null | sort -V | tail -1)"
+          if [ -z "$xcode_app" ]; then
+            echo "No Xcode 26+ app found"
+            ls /Applications | grep -i xcode || true
+            exit 1
+          fi
+          sudo xcode-select -s "$xcode_app"
+          xcodebuild -version
+          xcodebuild -showsdks | grep -i iphoneos
 
       - name: Write the App Store Connect key
         env:
