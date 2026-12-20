@@ -36,20 +36,8 @@ platform :ios do
     )
 
     existing = Spaceship::ConnectAPI::App.find("com.acesinthesack.weekendjoe")
-    if existing
-      UI.message("App Store Connect app already exists")
-    else
-      bundle = Spaceship::ConnectAPI::BundleId.all.find { |item| item.identifier == "com.acesinthesack.weekendjoe" }
-      UI.user_error!("Bundle id com.acesinthesack.weekendjoe is not registered") unless bundle
-      Spaceship::ConnectAPI::App.create(
-        name: "Weekend Joe",
-        bundle_id: bundle.id,
-        sku: "weekendjoe",
-        primary_locale: "en-US",
-        platforms: ["IOS"]
-      )
-      UI.success("Created the App Store Connect app")
-    end
+    UI.user_error!("Weekend Joe is not in App Store Connect yet. Bundle id com.acesinthesack.weekendjoe.") unless existing
+    UI.message("Uploading to #{existing.name}")
 
     keychain_name = "weekendjoe"
     keychain_password = "weekendjoe-ci"
