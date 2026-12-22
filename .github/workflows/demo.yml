@@ -35,7 +35,7 @@ jobs:
 
       - name: Build the phone demo
         env:
-          DEMO_BASE: /weekend-joe/
+          DEMO_BASE: ./
         run: npm run build:ios
 
       - uses: actions/upload-pages-artifact@v3
