@@ -54,7 +54,7 @@
   place-items: center;
   background:
     linear-gradient(180deg, rgb(23 51 36 / 8%), rgb(23 51 36 / 28%)),
-    var(--color-sky) url("/art/yard.jpg") center / cover no-repeat;
+    var(--color-sky) var(--yard) center / cover no-repeat;
 }
 
 .phone {

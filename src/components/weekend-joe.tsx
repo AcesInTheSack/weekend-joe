@@ -1,5 +1,6 @@
 import { ChevronLeft, Lock, Play, RotateCcw, Star, Volume2, VolumeX } from "lucide-react";
 import { BACKYARD_CHAPTERS, CHAPTER_SIZE, LEVELS } from "@/game/levels";
+import { art } from "@/game/assets";
 import { useWeekendJoe, type Piece } from "@/game/use-game";
 
 export function WeekendJoe() {
@@ -21,7 +22,7 @@ export function WeekendJoe() {
         {game.screen === "title" ? (
           <section className="screen title-screen">
             <div className="hero-stack">
-              <img className="hero-joe" src="/art/joe.png" alt="Weekend Joe holding a spatula" />
+              <img className="hero-joe" src={art("art/joe.png")} alt="Weekend Joe holding a spatula" />
               <h1 className="wordmark">
                 Weekend Joe
                 <span>Backyard Builder</span>
@@ -103,7 +104,7 @@ export function WeekendJoe() {
                   })}
                 </div>
                 <div className="joe-line">
-                  <img className="joe-chip" src="/art/joe.png" alt="" />
+                  <img className="joe-chip" src={art("art/joe.png")} alt="" />
                   <p>{growthLine}</p>
                 </div>
               </section>
@@ -196,7 +197,7 @@ export function WeekendJoe() {
               </div>
             </div>
             <div className="joe-line">
-              <img className="joe-chip" src="/art/joe.png" alt="" />
+              <img className="joe-chip" src={art("art/joe.png")} alt="" />
               <p aria-live="polite">{game.message}</p>
             </div>
             <div className="board-wrap">
@@ -251,7 +252,7 @@ export function WeekendJoe() {
             {game.result ? (
               <div className="modal-back">
                 <div className="modal" role="dialog" aria-modal="true" aria-labelledby="result-title">
-                  <img className="modal-joe" src="/art/joe.png" alt="" />
+                  <img className="modal-joe" src={art("art/joe.png")} alt="" />
                   {game.result.kind === "win" ? (
                     <img className="reward-prop" src={game.level.prop} alt="" />
                   ) : null}
@@ -302,7 +303,7 @@ function Tile({ piece, selected }: { piece: Piece; selected: boolean }) {
       aria-hidden="true"
     >
       <div className="tile-face">
-        <img src={`/art/tile-${piece.kind}.png`} alt="" />
+        <img src={art(`art/tile-${piece.kind}.png`)} alt="" />
         {piece.special ? <span className="special-glint" /> : null}
       </div>
     </div>
