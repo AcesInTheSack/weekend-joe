@@ -11,18 +11,18 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install pyjwt cryptography
-      - name: Check what TestFlight still needs
+      - name: Invite Jen to the team and the internal groups
         env:
           ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           ASC_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
-          BUNDLE_ID: com.acesinthesack.weekendjoe
+          TESTER_EMAIL: jen_bates@hotmail.com
         run: |
           python - << 'PY'
           import json, os, time, urllib.parse, urllib.request, urllib.error
           import jwt
           KEY_ID, ISSUER, KEY = os.environ["ASC_KEY_ID"], os.environ["ASC_ISSUER_ID"], os.environ["ASC_KEY"]
-          BUNDLE = os.environ["BUNDLE_ID"]
+          EMAIL = os.environ["TESTER_EMAIL"].strip()
           BASE = "https://api.appstoreconnect.apple.com"
           def token():
               now = int(time.time())
@@ -36,32 +36,34 @@ jobs:
                       return r.status, json.loads(raw) if raw else {}
               except urllib.error.HTTPError as e:
                   return e.code, e.read().decode()
-          status, apps = call("GET", "/v1/apps?filter[bundleId]=" + urllib.parse.quote(BUNDLE))
-          app_id = apps["data"][0]["id"]
-          print("app", apps["data"][0]["attributes"].get("name"))
-          status, locs = call("GET", f"/v1/apps/{app_id}/betaAppLocalizations")
-          for loc in locs.get("data") or []:
-              a = loc["attributes"]
-              print("locale", a.get("locale"), "desc_len", len(a.get("description") or ""), "feedback_set", bool(a.get("feedbackEmail")))
-          status, detail = call("GET", f"/v1/apps/{app_id}/betaAppReviewDetail")
-          print("review_detail", status)
-          if isinstance(detail, dict) and detail.get("data"):
-              for k, v in (detail["data"].get("attributes") or {}).items():
-                  if any(word in k.lower() for word in ("phone", "email", "password")):
-                      print("detail", k, "set" if v else "EMPTY")
-                  else:
-                      print("detail", k, "EMPTY" if not v else "set")
-          else:
-              print(str(detail)[:800])
-          status, groups = call("GET", f"/v1/apps/{app_id}/betaGroups?limit=20")
-          for g in groups.get("data") or []:
-              a = g["attributes"]
-              print("group", a.get("name"), "internal", a.get("isInternalGroup"), "link", a.get("publicLink") or "none")
-          status, builds = call("GET", f"/v1/builds?filter[app]={app_id}&sort=-uploadedDate&limit=1")
-          build = builds["data"][0]
-          print("build", build["attributes"].get("version"), build["attributes"].get("processingState"))
-          status, bl = call("GET", f"/v1/builds/{build['id']}/betaBuildLocalizations")
-          print("build_locales", status, str(bl)[:500])
-          status, sub = call("POST", "/v1/betaAppReviewSubmissions", {"data": {"type": "betaAppReviewSubmissions", "relationships": {"build": {"data": {"type": "builds", "id": build["id"]}}}}})
-          print("review_body", str(sub)[:1200])
+          status, invites = call("GET", "/v1/userInvitations?filter[email]=" + urllib.parse.quote(EMAIL))
+          print("pending_invites", status, len(invites.get("data") or []) if isinstance(invites, dict) else str(invites)[:300])
+          status, users = call("GET", "/v1/users?filter[username]=" + urllib.parse.quote(EMAIL))
+          print("users", status, len(users.get("data") or []) if isinstance(users, dict) else str(users)[:300])
+          if not (isinstance(users, dict) and users.get("data")) and not (isinstance(invites, dict) and invites.get("data")):
+              status, made = call("POST", "/v1/userInvitations", {"data": {"type": "userInvitations", "attributes": {"email": EMAIL, "firstName": "Jen", "lastName": "Bates", "roles": ["MARKETING"], "allAppsVisible": True}}})
+              print("invite", status, str(made)[:500] if not isinstance(made, dict) else "ok")
+          status, testers = call("GET", "/v1/betaTesters?filter[email]=" + urllib.parse.quote(EMAIL))
+          tester = (testers.get("data") or [None])[0] if isinstance(testers, dict) else None
+          print("beta_tester", "yes" if tester else "no")
+          if not tester:
+              raise SystemExit(0)
+          for bundle in ("com.acesinthesack.weekendjoe", "com.orcritters.wardtothewhitehouse"):
+              status, apps = call("GET", "/v1/apps?filter[bundleId]=" + urllib.parse.quote(bundle))
+              app = apps["data"][0]
+              print("app", app["attributes"].get("name"))
+              status, groups = call("GET", f"/v1/apps/{app['id']}/betaGroups?limit=20")
+              for g in groups.get("data") or []:
+                  if not g["attributes"].get("isInternalGroup"):
+                      continue
+                  status, members = call("GET", f"/v1/betaGroups/{g['id']}/betaTesters?limit=50")
+                  emails = []
+                  if isinstance(members, dict):
+                      emails = [(m.get("attributes") or {}).get("email", "") for m in members.get("data") or []]
+                  already = EMAIL.lower() in [e.lower() for e in emails]
+                  print("internal", g["attributes"].get("name"), "already", already, "count", len(emails))
+                  if not already:
+                      status, result = call("POST", f"/v1/betaGroups/{g['id']}/relationships/betaTesters", {"data": [{"type": "betaTesters", "id": tester["id"]}]})
+                      print("add", status, str(result)[:250])
+          print("DONE")
           PY
