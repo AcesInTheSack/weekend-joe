@@ -11,21 +11,18 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install pyjwt cryptography
-      - name: Invite the tester and submit the build
+      - name: Check what TestFlight still needs
         env:
           ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           ASC_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
           BUNDLE_ID: com.acesinthesack.weekendjoe
-          TESTER_EMAIL: jen_bates@hotmail.com
-          BETA_BLURB: Weekend Joe is a backyard match-3. Swap the tiles, shoot that column, and clear the yard before the moves run out.
         run: |
           python - << 'PY'
-          import json, os, urllib.parse, urllib.request, urllib.error, time
+          import json, os, time, urllib.parse, urllib.request, urllib.error
           import jwt
           KEY_ID, ISSUER, KEY = os.environ["ASC_KEY_ID"], os.environ["ASC_ISSUER_ID"], os.environ["ASC_KEY"]
-          BUNDLE, EMAIL = os.environ["BUNDLE_ID"], os.environ["TESTER_EMAIL"].strip()
-          BLURB = os.environ["BETA_BLURB"]
+          BUNDLE = os.environ["BUNDLE_ID"]
           BASE = "https://api.appstoreconnect.apple.com"
           def token():
               now = int(time.time())
@@ -38,36 +35,33 @@ jobs:
                       raw = r.read().decode()
                       return r.status, json.loads(raw) if raw else {}
               except urllib.error.HTTPError as e:
-                  detail = e.read().decode()
-                  print(method, path, e.code, detail[:700])
-                  return e.code, detail
+                  return e.code, e.read().decode()
           status, apps = call("GET", "/v1/apps?filter[bundleId]=" + urllib.parse.quote(BUNDLE))
           app_id = apps["data"][0]["id"]
           print("app", apps["data"][0]["attributes"].get("name"))
           status, locs = call("GET", f"/v1/apps/{app_id}/betaAppLocalizations")
-          loc = next((item for item in (locs.get("data") or []) if item["attributes"].get("locale") == "en-US"), None) if status == 200 else None
-          if loc:
-              status, _ = call("PATCH", f"/v1/betaAppLocalizations/{loc['id']}", {"data": {"type": "betaAppLocalizations", "id": loc["id"], "attributes": {"description": BLURB, "feedbackEmail": "philharpster@gmail.com"}}})
-              print("blurb updated", status)
+          for loc in locs.get("data") or []:
+              a = loc["attributes"]
+              print("locale", a.get("locale"), "desc_len", len(a.get("description") or ""), "feedback_set", bool(a.get("feedbackEmail")))
+          status, detail = call("GET", f"/v1/apps/{app_id}/betaAppReviewDetail")
+          print("review_detail", status)
+          if isinstance(detail, dict) and detail.get("data"):
+              for k, v in (detail["data"].get("attributes") or {}).items():
+                  if any(word in k.lower() for word in ("phone", "email", "password")):
+                      print("detail", k, "set" if v else "EMPTY")
+                  else:
+                      print("detail", k, "EMPTY" if not v else "set")
           else:
-              status, _ = call("POST", "/v1/betaAppLocalizations", {"data": {"type": "betaAppLocalizations", "attributes": {"description": BLURB, "feedbackEmail": "philharpster@gmail.com", "locale": "en-US"}, "relationships": {"app": {"data": {"type": "apps", "id": app_id}}}}})
-              print("blurb created", status)
-          status, groups = call("GET", f"/v1/apps/{app_id}/betaGroups?limit=50")
-          group = next((g for g in groups.get("data", []) if g["attributes"].get("name") == "Family"), None)
-          group_id = group["id"]
-          status, found = call("GET", "/v1/betaTesters?filter[email]=" + urllib.parse.quote(EMAIL))
-          if found.get("data"):
-              status, _ = call("POST", f"/v1/betaGroups/{group_id}/relationships/betaTesters", {"data": [{"type": "betaTesters", "id": found["data"][0]["id"]}]})
-              print("attached", status)
-          status, builds = call("GET", f"/v1/builds?filter[app]={app_id}&sort=-uploadedDate&limit=3&fields[builds]=version,processingState")
-          build_id = next((b["id"] for b in builds.get("data", []) if b["attributes"].get("processingState") == "VALID"), None)
-          print("build", build_id)
-          if build_id:
-              status, _ = call("POST", f"/v1/betaGroups/{group_id}/relationships/builds", {"data": [{"type": "builds", "id": build_id}]})
-              print("build attached", status)
-              status, _ = call("POST", "/v1/betaAppReviewSubmissions", {"data": {"type": "betaAppReviewSubmissions", "relationships": {"build": {"data": {"type": "builds", "id": build_id}}}}})
-              print("review", status)
-          status, fresh = call("GET", f"/v1/betaGroups/{group_id}")
-          print("PUBLIC_LINK", fresh.get("data", {}).get("attributes", {}).get("publicLink"))
-          print("DONE")
+              print(str(detail)[:800])
+          status, groups = call("GET", f"/v1/apps/{app_id}/betaGroups?limit=20")
+          for g in groups.get("data") or []:
+              a = g["attributes"]
+              print("group", a.get("name"), "internal", a.get("isInternalGroup"), "link", a.get("publicLink") or "none")
+          status, builds = call("GET", f"/v1/builds?filter[app]={app_id}&sort=-uploadedDate&limit=1")
+          build = builds["data"][0]
+          print("build", build["attributes"].get("version"), build["attributes"].get("processingState"))
+          status, bl = call("GET", f"/v1/builds/{build['id']}/betaBuildLocalizations")
+          print("build_locales", status, str(bl)[:500])
+          status, sub = call("POST", "/v1/betaAppReviewSubmissions", {"data": {"type": "betaAppReviewSubmissions", "relationships": {"build": {"data": {"type": "builds", "id": build["id"]}}}}})
+          print("review_body", str(sub)[:1200])
           PY
