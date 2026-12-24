@@ -11,7 +11,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install pyjwt cryptography
-      - name: Match the phone account and resend Ward
+      - name: Restore Jen on Ward
         env:
           ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
@@ -21,6 +21,7 @@ jobs:
           import os, time, json, urllib.parse, urllib.request, urllib.error
           import jwt
           KEY_ID, ISSUER, KEY = os.environ["ASC_KEY_ID"], os.environ["ASC_ISSUER_ID"], os.environ["ASC_KEY"]
+          EMAIL = "jen_bates@hotmail.com"
           BASE = "https://api.appstoreconnect.apple.com"
           def token():
               now = int(time.time())
@@ -34,51 +35,38 @@ jobs:
                       return r.status, json.loads(raw) if raw else {}
               except urllib.error.HTTPError as e:
                   return e.code, e.read().decode()
-          status, users = call("GET", "/v1/users?limit=20")
-          print("team")
-          for u in users.get("data") or []:
-              a = u["attributes"]
-              print(" ", a.get("username"), a.get("roles"), "all", a.get("allAppsVisible"))
-          def app_by(bundle):
-              status, apps = call("GET", "/v1/apps?filter[bundleId]=" + urllib.parse.quote(bundle))
-              return apps["data"][0]
-          joe = app_by("com.acesinthesack.weekendjoe")
-          ward = app_by("com.orcritters.wardtothewhitehouse")
-          def dump(app, label):
-              print("APP", label)
-              status, groups = call("GET", f"/v1/apps/{app['id']}/betaGroups?limit=20")
-              people = {}
-              internal = None
-              for g in groups.get("data") or []:
-                  a = g["attributes"]
-                  status, members = call("GET", f"/v1/betaGroups/{g['id']}/betaTesters?limit=50")
-                  emails = []
-                  for m in (members.get("data") or []) if isinstance(members, dict) else []:
-                      emails.append((m.get("attributes") or {}).get("email"))
-                      people[m["id"]] = m
-                  print(" group", a.get("name"), "internal", a.get("isInternalGroup"), "emails", emails)
-                  if a.get("isInternalGroup") and internal is None:
-                      internal = g
-              return internal, people
-          joe_internal, joe_people = dump(joe, "Joe")
-          ward_internal, ward_people = dump(ward, "Ward")
-          joe_emails = set()
-          status, members = call("GET", f"/v1/betaGroups/{joe_internal['id']}/betaTesters?limit=50")
-          joe_members = members.get("data") or []
-          ward_ids = set(ward_people)
-          for m in joe_members:
-              if m["id"] in ward_ids:
-                  print("already_on_ward", (m.get("attributes") or {}).get("email"))
-                  continue
-              status, result = call("POST", f"/v1/betaGroups/{ward_internal['id']}/relationships/betaTesters", {"data": [{"type": "betaTesters", "id": m["id"]}]})
-              print("added_to_ward", (m.get("attributes") or {}).get("email"), status, str(result)[:180])
-          # Bounce Jen so TestFlight sends a fresh invite for this app.
-          status, found = call("GET", "/v1/betaTesters?filter[email]=" + urllib.parse.quote("jen_bates@hotmail.com"))
-          tester = (found.get("data") or [None])[0]
-          if tester:
-              status, result = call("DELETE", f"/v1/betaGroups/{ward_internal['id']}/relationships/betaTesters", {"data": [{"type": "betaTesters", "id": tester["id"]}]})
-              print("removed", status, str(result)[:180])
-              status, result = call("POST", f"/v1/betaGroups/{ward_internal['id']}/relationships/betaTesters", {"data": [{"type": "betaTesters", "id": tester["id"]}]})
-              print("readded", status, str(result)[:180])
+          status, apps = call("GET", "/v1/apps?filter[bundleId]=com.orcritters.wardtothewhitehouse")
+          app = apps["data"][0]
+          status, groups = call("GET", f"/v1/apps/{app['id']}/betaGroups?limit=20")
+          internal = next(g for g in groups["data"] if g["attributes"].get("isInternalGroup"))
+          status, members = call("GET", f"/v1/betaGroups/{internal['id']}/betaTesters?limit=20")
+          emails = [(m.get("attributes") or {}).get("email") for m in members.get("data") or []]
+          print("internal_now", emails)
+          status, found = call("GET", "/v1/betaTesters?filter[email]=" + urllib.parse.quote(EMAIL))
+          tester = found["data"][0]
+          print("tester_attrs", {k: tester["attributes"].get(k) for k in tester["attributes"]})
+          if EMAIL not in emails:
+              status, result = call("POST", f"/v1/betaGroups/{internal['id']}/relationships/betaTesters", {"data": [{"type": "betaTesters", "id": tester["id"]}]})
+              print("add_existing_group", status, result if isinstance(result, str) else "ok")
+              if status not in (200, 201, 204):
+                  status, created = call("POST", "/v1/betaGroups", {"data": {"type": "betaGroups", "attributes": {"name": "Jen", "isInternalGroup": True, "hasAccessToAllBuilds": True, "feedbackEnabled": True}, "relationships": {"app": {"data": {"type": "apps", "id": app["id"]}}}}})
+                  print("new_group", status, created if isinstance(created, str) else created.get("data", {}).get("id"))
+                  if status in (200, 201):
+                      gid = created["data"]["id"]
+                      status, result = call("POST", f"/v1/betaGroups/{gid}/relationships/betaTesters", {"data": [{"type": "betaTesters", "id": tester["id"]}]})
+                      print("add_new_group", status, result if isinstance(result, str) else "ok")
+          status, her_builds = call("GET", f"/v1/betaTesters/{tester['id']}/builds?limit=30")
+          print("her_build_count", len(her_builds.get("data") or []) if isinstance(her_builds, dict) else her_builds[:300])
+          if isinstance(her_builds, dict):
+              for b in her_builds.get("data") or []:
+                  print(" her_build", b["attributes"].get("version"), b.get("id"))
+          for bundle, label in (("com.orcritters.wardtothewhitehouse", "ward"), ("com.acesinthesack.weekendjoe", "joe")):
+              status, got = call("GET", "/v1/apps?filter[bundleId]=" + bundle)
+              aid = got["data"][0]["id"]
+              status, builds = call("GET", f"/v1/builds?filter[app]={aid}&filter[expired]=false&sort=-uploadedDate&limit=1&fields[builds]=version,minOsVersion,processingState,expired")
+              b = (builds.get("data") or [{}])[0]
+              print(label, "latest", (b.get("attributes") or {}))
+          status, members = call("GET", f"/v1/betaGroups/{internal['id']}/betaTesters?limit=20")
+          print("internal_after", [(m.get("attributes") or {}).get("email") for m in members.get("data") or []])
           print("DONE")
           PY
