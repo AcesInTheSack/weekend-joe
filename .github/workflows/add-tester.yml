@@ -11,18 +11,16 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install pyjwt cryptography
-      - name: Make Ward available to Jen
+      - name: Match the phone account and resend Ward
         env:
           ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           ASC_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
-          TESTER_EMAIL: jen_bates@hotmail.com
         run: |
           python - << 'PY'
-          import os, time, urllib.parse, urllib.request, urllib.error, json
+          import os, time, json, urllib.parse, urllib.request, urllib.error
           import jwt
           KEY_ID, ISSUER, KEY = os.environ["ASC_KEY_ID"], os.environ["ASC_ISSUER_ID"], os.environ["ASC_KEY"]
-          EMAIL = os.environ["TESTER_EMAIL"].strip().lower()
           BASE = "https://api.appstoreconnect.apple.com"
           def token():
               now = int(time.time())
@@ -36,54 +34,51 @@ jobs:
                       return r.status, json.loads(raw) if raw else {}
               except urllib.error.HTTPError as e:
                   return e.code, e.read().decode()
-          status, users = call("GET", "/v1/users?filter[username]=" + urllib.parse.quote(EMAIL))
-          user = users["data"][0]
-          attrs = user.get("attributes") or {}
-          print("user_roles", attrs.get("roles"), "all_apps", attrs.get("allAppsVisible"))
-          if not attrs.get("allAppsVisible"):
-              status, result = call("PATCH", f"/v1/users/{user['id']}", {"data": {"type": "users", "id": user["id"], "attributes": {"allAppsVisible": True}}})
-              print("all_apps_patch", status, str(result)[:300])
-          status, apps = call("GET", "/v1/apps?filter[bundleId]=" + urllib.parse.quote("com.orcritters.wardtothewhitehouse"))
-          app = apps["data"][0]
-          app_id = app["id"]
-          print("app", app["attributes"].get("name"))
-          status, vis = call("POST", f"/v1/users/{user['id']}/relationships/visibleApps", {"data": [{"type": "apps", "id": app_id}]})
-          print("visible_app", status, str(vis)[:200])
-          status, builds = call("GET", f"/v1/builds?filter[app]={app_id}&sort=-uploadedDate&limit=5&include=buildBetaDetail")
-          details = {item["id"]: item for item in (builds.get("included") or [])}
-          latest = None
-          for b in builds.get("data") or []:
-              a = b["attributes"]
-              detail = details.get(b["id"], {}).get("attributes") or {}
-              print("build", a.get("version"), "processing", a.get("processingState"), "expired", a.get("expired"), "uploaded", a.get("uploadedDate"), "internal", detail.get("internalBuildState"), "external", detail.get("externalBuildState"))
-              if a.get("processingState") == "VALID" and not a.get("expired") and not latest:
-                  latest = b
-          status, groups = call("GET", f"/v1/apps/{app_id}/betaGroups?limit=20")
-          internal = None
-          external = None
-          for g in groups.get("data") or []:
-              a = g["attributes"]
-              print("group", a.get("name"), "internal", a.get("isInternalGroup"), "all_builds", a.get("hasAccessToAllBuilds"), "link", a.get("publicLink") or "none")
-              if a.get("isInternalGroup") and internal is None:
-                  internal = g
-              if not a.get("isInternalGroup") and a.get("name") == "Family":
-                  external = g
-          if internal and not internal["attributes"].get("hasAccessToAllBuilds"):
-              status, result = call("PATCH", f"/v1/betaGroups/{internal['id']}", {"data": {"type": "betaGroups", "id": internal["id"], "attributes": {"hasAccessToAllBuilds": True}}})
-              print("internal_all_builds", status, str(result)[:250])
-          status, testers = call("GET", "/v1/betaTesters?filter[email]=" + urllib.parse.quote(EMAIL))
-          tester = (testers.get("data") or [None])[0]
-          if internal and tester:
-              status, result = call("POST", f"/v1/betaGroups/{internal['id']}/relationships/betaTesters", {"data": [{"type": "betaTesters", "id": tester["id"]}]})
-              print("ensure_internal_tester", status, str(result)[:220])
-          if latest:
-              status, detail = call("GET", f"/v1/buildBetaDetails/{latest['id']}")
-              print("beta_detail", status, str(detail)[:400] if not isinstance(detail, dict) else (detail.get("data") or {}).get("attributes"))
-              if external:
-                  status, result = call("POST", f"/v1/betaGroups/{external['id']}/relationships/builds", {"data": [{"type": "builds", "id": latest["id"]}]})
-                  print("external_build", status, str(result)[:220])
-              status, assigned = call("GET", f"/v1/betaGroups/{internal['id']}/builds?limit=10")
-              versions = [b["attributes"].get("version") for b in (assigned.get("data") or [])] if isinstance(assigned, dict) else str(assigned)[:200]
-              print("internal_builds", versions)
+          status, users = call("GET", "/v1/users?limit=20")
+          print("team")
+          for u in users.get("data") or []:
+              a = u["attributes"]
+              print(" ", a.get("username"), a.get("roles"), "all", a.get("allAppsVisible"))
+          def app_by(bundle):
+              status, apps = call("GET", "/v1/apps?filter[bundleId]=" + urllib.parse.quote(bundle))
+              return apps["data"][0]
+          joe = app_by("com.acesinthesack.weekendjoe")
+          ward = app_by("com.orcritters.wardtothewhitehouse")
+          def dump(app, label):
+              print("APP", label)
+              status, groups = call("GET", f"/v1/apps/{app['id']}/betaGroups?limit=20")
+              people = {}
+              internal = None
+              for g in groups.get("data") or []:
+                  a = g["attributes"]
+                  status, members = call("GET", f"/v1/betaGroups/{g['id']}/betaTesters?limit=50")
+                  emails = []
+                  for m in (members.get("data") or []) if isinstance(members, dict) else []:
+                      emails.append((m.get("attributes") or {}).get("email"))
+                      people[m["id"]] = m
+                  print(" group", a.get("name"), "internal", a.get("isInternalGroup"), "emails", emails)
+                  if a.get("isInternalGroup") and internal is None:
+                      internal = g
+              return internal, people
+          joe_internal, joe_people = dump(joe, "Joe")
+          ward_internal, ward_people = dump(ward, "Ward")
+          joe_emails = set()
+          status, members = call("GET", f"/v1/betaGroups/{joe_internal['id']}/betaTesters?limit=50")
+          joe_members = members.get("data") or []
+          ward_ids = set(ward_people)
+          for m in joe_members:
+              if m["id"] in ward_ids:
+                  print("already_on_ward", (m.get("attributes") or {}).get("email"))
+                  continue
+              status, result = call("POST", f"/v1/betaGroups/{ward_internal['id']}/relationships/betaTesters", {"data": [{"type": "betaTesters", "id": m["id"]}]})
+              print("added_to_ward", (m.get("attributes") or {}).get("email"), status, str(result)[:180])
+          # Bounce Jen so TestFlight sends a fresh invite for this app.
+          status, found = call("GET", "/v1/betaTesters?filter[email]=" + urllib.parse.quote("jen_bates@hotmail.com"))
+          tester = (found.get("data") or [None])[0]
+          if tester:
+              status, result = call("DELETE", f"/v1/betaGroups/{ward_internal['id']}/relationships/betaTesters", {"data": [{"type": "betaTesters", "id": tester["id"]}]})
+              print("removed", status, str(result)[:180])
+              status, result = call("POST", f"/v1/betaGroups/{ward_internal['id']}/relationships/betaTesters", {"data": [{"type": "betaTesters", "id": tester["id"]}]})
+              print("readded", status, str(result)[:180])
           print("DONE")
           PY
