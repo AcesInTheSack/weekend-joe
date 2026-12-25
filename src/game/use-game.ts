@@ -26,7 +26,6 @@ import {
   planBoard,
   refill,
   shuffleBoard,
-  starsFor,
   swapCells,
   type Cell,
   type Grid,
@@ -35,6 +34,7 @@ import {
   type Special,
 } from "@/game/logic";
 import { emptySave, loadSave, writeSave, type SaveData } from "@/game/save";
+import { applyShots, makeYard, shotColor, stepYard, yardAlive, type Critter } from "@/game/yard";
 
 export type Piece = {
   id: number;
@@ -52,6 +52,7 @@ export type Piece = {
 
 export type Floater = { id: number; x: number; y: number; text: string };
 export type Spark = { id: number; x: number; y: number; dx: number; dy: number };
+export type Shot = { id: number; col: number; color: string; text: string; boom: boolean; power: number };
 
 export type Result = {
   kind: "win" | "lose";
@@ -136,6 +137,8 @@ export function useWeekendJoe() {
   const [selected, setSelected] = useState<Pos | null>(null);
   const [floaters, setFloaters] = useState<Floater[]>([]);
   const [sparks, setSparks] = useState<Spark[]>([]);
+  const [yard, setYard] = useState<Critter[]>([]);
+  const [shots, setShots] = useState<Shot[]>([]);
   const [shaking, setShaking] = useState(false);
   const [result, setResult] = useState<Result | null>(null);
   const [save, setSave] = useState<SaveData>(emptySave);
@@ -154,12 +157,53 @@ export function useWeekendJoe() {
     null,
   );
   const fxRef = useRef(1);
+  const yardRef = useRef<Critter[]>([]);
+  const shotSeq = useRef(1);
 
   const level: LevelDef = LEVELS[levelIndex] ?? LEVELS[0];
 
   function setPiecesSync(next: Piece[]) {
     piecesRef.current = next;
     if (mountedRef.current) setPieces(next);
+  }
+
+  function setYardSync(next: Critter[]) {
+    yardRef.current = next;
+    if (mountedRef.current) setYard(next);
+  }
+
+  function blast(plan: Plan) {
+    const power = Array.from({ length: COLS }, () => 0);
+    const color = Array.from({ length: COLS }, () => "#ffd23a");
+    plan.positions.forEach((pos, index) => {
+      const cell = plan.cleared[index];
+      if (!cell) return;
+      power[pos.c] += cell.special ? 3 : cell.blocker ? 2 : 1;
+      color[pos.c] = shotColor(cell.kind);
+    });
+    const hits = power.flatMap((amount, col) => (amount > 0 ? [{ col, power: amount }] : []));
+    const shot = applyShots(yardRef.current, hits);
+    setYardSync(shot.critters);
+    const fired: Shot[] = shot.notes.map((note) => ({
+      id: shotSeq.current++,
+      col: note.col,
+      color: color[note.col] ?? "#ffd23a",
+      text: note.text,
+      boom: note.boom,
+      power: power[note.col] ?? 1,
+    }));
+    if (fired.length > 0) {
+      setShots((list) => [...list.slice(-18), ...fired]);
+      if (fired.some((item) => item.boom)) punch();
+      window.setTimeout(() => {
+        const ids = new Set(fired.map((item) => item.id));
+        setShots((list) => list.filter((item) => !ids.has(item.id)));
+      }, 880);
+    }
+    if (shot.notes.some((note) => note.text === "Head!")) setMessage("Headshots. The body doesn't care.");
+    else if (shot.popped) setMessage("Down. Another one popped up.");
+    else if (shot.notes.some((note) => note.boom)) setMessage("That one is done.");
+    return yardAlive(shot.critters) === 0;
   }
 
   useEffect(() => {
@@ -260,7 +304,7 @@ export function useWeekendJoe() {
         };
       }),
     );
-    setSparks((list) => [...list, ...nextSparks].slice(-40));
+    setSparks((list) => [...list, ...nextSparks].slice(-72));
   }
 
   async function slide(idA: number, idB: number, toA: Pos, toB: Pos, gen: number) {
@@ -349,6 +393,7 @@ export function useWeekendJoe() {
 
       scoreRef.current += plan.score;
       setScore(scoreRef.current);
+      const clearedYard = blast(plan);
 
       const clearIds = new Set(plan.cleared.map((cell) => cell.id));
       const base = piecesRef.current.map((piece) => ({ ...piece, hint: false }));
@@ -431,18 +476,26 @@ export function useWeekendJoe() {
 
       await playMotions(motions, gen);
       if (runGen.current !== gen) return;
+      if (clearedYard) break;
       chain += 1;
       plan = planBoard(working, chain);
       if (plan) await animate(50, () => undefined, gen);
     }
 
     const current = LEVELS[levelRef.current];
-    if (scoreRef.current >= current.goal) {
+    let popped = false;
+    if (yardAlive(yardRef.current) > 0) {
+      const stepped = stepYard(yardRef.current);
+      popped = stepped.popped;
+      setYardSync(stepped.critters);
+      if (popped) setMessage("It made the hole. Popped up over there.");
+    }
+    if (yardAlive(yardRef.current) === 0) {
       const bonus = movesRef.current * 50;
       const total = scoreRef.current + bonus;
       scoreRef.current = total;
       setScore(total);
-      const stars = starsFor(total, current.goal);
+      const stars = clearStars(movesRef.current, current.moves);
       sfxWin();
       setResult({ kind: "win", score: total, bonus, stars, reward: current.reward });
       setPhase("win");
@@ -458,7 +511,7 @@ export function useWeekendJoe() {
         score: scoreRef.current,
         bonus: 0,
         stars: 0,
-        reward: "The weekend isn't over.",
+        reward: "They're still in the yard.",
       });
       setPhase("lose");
       commitSave(scoreRef.current, false, 0);
@@ -543,7 +596,11 @@ export function useWeekendJoe() {
     selectedRef.current = null;
     setFloaters([]);
     setSparks([]);
-    setMessage(nextLevel.blurb);
+    const opening = makeYard(index);
+    setYardSync(opening);
+    setShots([]);
+    const hasGopher = opening.some((critter) => critter.kind === "gopher");
+    setMessage(hasGopher ? `${nextLevel.blurb} Pink nose only.` : nextLevel.blurb);
     setScreen("play");
     setPhase("busy");
     const base = piecesFromGrid(grid).map((piece) => ({ ...piece, scale: 0.3 }));
@@ -672,6 +729,9 @@ export function useWeekendJoe() {
     shaking,
     result,
     save,
+    yard,
+    shots,
+    yardLeft: yardAlive(yard),
     goalPct: Math.min(100, Math.round((score / Math.max(1, level.goal)) * 100)),
     toggleMute,
     startLevel,
@@ -686,6 +746,12 @@ export function useWeekendJoe() {
     setShaking,
     resumeAudio,
   };
+}
+
+function clearStars(left: number, total: number) {
+  if (left >= Math.ceil(total * 0.35)) return 3;
+  if (left > 0) return 2;
+  return 1;
 }
 
 function cellFromEvent(event: ReactPointerEvent<HTMLDivElement>): Pos | null {

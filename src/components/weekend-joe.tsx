@@ -1,7 +1,8 @@
 import { ChevronLeft, Lock, Play, RotateCcw, Star, Volume2, VolumeX } from "lucide-react";
-import { BACKYARD_CHAPTERS, CHAPTER_SIZE, LEVELS } from "@/game/levels";
 import { art } from "@/game/assets";
-import { useWeekendJoe, type Piece } from "@/game/use-game";
+import { BACKYARD_CHAPTERS, CHAPTER_SIZE, LEVELS } from "@/game/levels";
+import { useWeekendJoe, type Piece, type Shot } from "@/game/use-game";
+import type { Critter } from "@/game/yard";
 
 export function WeekendJoe() {
   const game = useWeekendJoe();
@@ -25,7 +26,7 @@ export function WeekendJoe() {
               <img className="hero-joe" src={art("art/joe.png")} alt="Weekend Joe holding a spatula" />
               <h1 className="wordmark">
                 Weekend Joe
-                <span>Backyard Builder</span>
+                <span>Building the Weekend</span>
               </h1>
               <p className="tagline">Match the gear. Build the Saturday.</p>
               <p className="fine">
@@ -45,7 +46,7 @@ export function WeekendJoe() {
                 </li>
                 <li>
                   <span className="step-num">3</span>
-                  Hit the Weekend Points goal before the moves run out.
+                  Matches shoot straight up. Hit the gopher on the pink nose.
                 </li>
               </ol>
               <div className="actions">
@@ -175,31 +176,15 @@ export function WeekendJoe() {
                 <b>{game.moves}</b>
               </div>
               <div className="stat">
-                <span>Weekend points</span>
-                <b>{game.score.toLocaleString()}</b>
-              </div>
-            </div>
-            <div>
-              <div className="goal-label">
-                <span>Goal {game.level.goal.toLocaleString()}</span>
-                <span>{game.goalPct}%</span>
-              </div>
-              <div
-                className="goal-track"
-                role="progressbar"
-                aria-valuemin={0}
-                aria-valuemax={game.level.goal}
-                aria-valuenow={Math.min(game.score, game.level.goal)}
-                aria-label="Weekend points toward the goal"
-                style={{ ["--progress" as string]: `${game.goalPct}%` }}
-              >
-                <div className="goal-fill" />
+                <span>Still up</span>
+                <b>{game.yardLeft}</b>
               </div>
             </div>
             <div className="joe-line">
               <img className="joe-chip" src={art("art/joe.png")} alt="" />
               <p aria-live="polite">{game.message}</p>
             </div>
+            <YardFight critters={game.yard} shots={game.shots} />
             <div className="board-wrap">
               <div className={game.shaking ? "board-shell is-shaking" : "board-shell"}>
                 <div className="board">
@@ -263,7 +248,7 @@ export function WeekendJoe() {
                   <p>
                     {game.result.kind === "win"
                       ? `Includes ${game.result.bonus.toLocaleString()} leftover-move bonus`
-                      : `${game.score.toLocaleString()} of ${game.level.goal.toLocaleString()} needed`}
+                      : `${game.yardLeft} still in the yard`}
                   </p>
                   <div className="modal-actions">
                     {game.result.kind === "win" && game.levelIndex < LEVELS.length - 1 ? (
@@ -287,6 +272,102 @@ export function WeekendJoe() {
         ) : null}
       </div>
     </main>
+  );
+}
+
+function YardFight({ critters, shots }: { critters: Critter[]; shots: Shot[] }) {
+  return (
+    <div
+      className={shots.some((shot) => shot.boom) ? "yard-fight is-hot" : "yard-fight"} aria-label="The yard above the board. Matches shoot up their own column. Only the pink nose damages the gopher.">
+      <div className="yard-holes" aria-hidden="true">
+        <span />
+        <span />
+      </div>
+      {critters.map((critter) =>
+        critter.kind === "gopher" ? (
+          critter.cols.map((col) => (
+            <div
+              key={`${critter.id}-${col}`}
+              className={col === critter.head ? "seg seg-head" : "seg"}
+              style={{ ["--col" as string]: String(col) }}
+            >
+              {col === critter.head ? <b className="hp">{critter.hp}</b> : null}
+            </div>
+          ))
+        ) : (
+          <div
+            key={critter.id}
+            className={`critter critter-${critter.kind}`}
+            style={{ ["--col" as string]: String(critter.head) }}
+          >
+            <b className="hp">{critter.hp}</b>
+          </div>
+        ),
+      )}
+      {shots.map((shot) => (
+        <Volley key={shot.id} shot={shot} />
+      ))}
+    </div>
+  );
+}
+
+function Volley({ shot }: { shot: Shot }) {
+  const count = shot.boom ? 14 : Math.min(12, 7 + shot.power);
+  const bits = Array.from({ length: count }, (_, index) => {
+    const seed = (shot.id * 17 + index * 13) % 97;
+    return {
+      index,
+      delay: `${(index % 6) * 28}ms`,
+      x: `${((seed % 19) - 9) * 2.2}px`,
+      y: `${78 + (seed % 28)}px`,
+      size: index % 4 === 0 ? "0.7rem" : "0.95rem",
+      spark: index % 3 === 2,
+      coin: index % 2 === 0 ? "#ffe07a" : shot.color,
+    };
+  });
+  const chunks = shot.boom
+    ? Array.from({ length: 8 }, (_, index) => {
+        const seed = (shot.id * 11 + index * 19) % 80;
+        const side = index % 2 === 0 ? -1 : 1;
+        return {
+          index,
+          x: `${side * (10 + (seed % 22))}px`,
+          y: `${(index % 2 === 0 ? -1 : 1) * (8 + (seed % 16))}px`,
+          r: `${side * (40 + seed)}deg`,
+        };
+      })
+    : [];
+  return (
+    <div
+      className={shot.boom ? "shot is-boom" : "shot"}
+      style={{ ["--col" as string]: String(shot.col), ["--shot" as string]: shot.color }}
+    >
+      <i className="beam" />
+      <i className="beam-core" />
+      {bits.map((bit) => (
+        <i
+          key={bit.index}
+          className={bit.spark ? "bit is-spark" : "bit"}
+          style={{
+            ["--d" as string]: bit.delay,
+            ["--x" as string]: bit.x,
+            ["--y" as string]: bit.y,
+            ["--s" as string]: bit.size,
+            ["--coin" as string]: bit.coin,
+          }}
+        />
+      ))}
+      {shot.boom ? <i className="ring" /> : null}
+      {shot.boom ? <i className="blast" /> : null}
+      {chunks.map((chunk) => (
+        <i
+          key={chunk.index}
+          className="chunk"
+          style={{ ["--x" as string]: chunk.x, ["--y" as string]: chunk.y, ["--r" as string]: chunk.r }}
+        />
+      ))}
+      {shot.text ? <span>{shot.text}</span> : null}
+    </div>
   );
 }
 
