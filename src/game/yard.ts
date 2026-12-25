@@ -71,7 +71,7 @@ export function applyShots(critters: Critter[], hits: ColumnHit[]) {
     }
     const critter = next[index];
     if (critter.kind === "gopher" && hit.col !== critter.head) {
-      notes.push({ col: hit.col, text: "Head!", boom: false, critterId: critter.id });
+      notes.push({ col: hit.col, text: "Armor", boom: false, critterId: critter.id });
       continue;
     }
     const hp = Math.max(0, critter.hp - hit.power);

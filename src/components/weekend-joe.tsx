@@ -46,7 +46,7 @@ export function WeekendJoe() {
                 </li>
                 <li>
                   <span className="step-num">3</span>
-                  Matches shoot straight up. Hit the gopher on the pink nose.
+                  Matches shoot up their own column. Clear the yard to finish.
                 </li>
               </ol>
               <div className="actions">
@@ -176,7 +176,7 @@ export function WeekendJoe() {
                 <b>{game.moves}</b>
               </div>
               <div className="stat">
-                <span>Still up</span>
+                <span>In the yard</span>
                 <b>{game.yardLeft}</b>
               </div>
             </div>
@@ -278,7 +278,13 @@ export function WeekendJoe() {
 function YardFight({ critters, shots }: { critters: Critter[]; shots: Shot[] }) {
   return (
     <div
-      className={shots.some((shot) => shot.boom) ? "yard-fight is-hot" : "yard-fight"} aria-label="The yard above the board. Matches shoot up their own column. Only the pink nose damages the gopher.">
+      className={shots.some((shot) => shot.boom) ? "yard-fight is-hot" : "yard-fight"}
+      aria-label="Clear the yard. A match shoots up its own column."
+    >
+      <div className="yard-goal">
+        <b>Clear the yard</b>
+        <span>Match the column under them</span>
+      </div>
       <div className="yard-holes" aria-hidden="true">
         <span />
         <span />
@@ -291,7 +297,7 @@ function YardFight({ critters, shots }: { critters: Critter[]; shots: Shot[] }) 
               className={col === critter.head ? "seg seg-head" : "seg"}
               style={{ ["--col" as string]: String(col) }}
             >
-              {col === critter.head ? <b className="hp">{critter.hp}</b> : null}
+              {col === critter.head ? <b className="hp">Nose {critter.hp}</b> : null}
             </div>
           ))
         ) : (
@@ -300,7 +306,7 @@ function YardFight({ critters, shots }: { critters: Critter[]; shots: Shot[] }) 
             className={`critter critter-${critter.kind}`}
             style={{ ["--col" as string]: String(critter.head) }}
           >
-            <b className="hp">{critter.hp}</b>
+            <b className="hp">{critter.kind === "wasp" ? "Wasp" : "Weed"} {critter.hp}</b>
           </div>
         ),
       )}

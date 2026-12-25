@@ -19,7 +19,7 @@ test("the gopher ignores body shots and takes headshots", () => {
   assert.equal(typeof body, "number");
   const missed = applyShots(yard, [{ col: body as number, power: 9 }]);
   assert.equal(missed.critters.find((critter) => critter.kind === "gopher")?.hp, gopher.hp);
-  assert.equal(missed.notes.some((note) => note.text === "Head!"), true);
+  assert.equal(missed.notes.some((note) => note.text === "Armor"), true);
   const landed = applyShots(yard, [{ col: gopher.head, power: 4 }]);
   assert.equal(landed.critters.find((critter) => critter.kind === "gopher")?.hp, gopher.hp - 4);
 });

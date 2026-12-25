@@ -200,9 +200,11 @@ export function useWeekendJoe() {
         setShots((list) => list.filter((item) => !ids.has(item.id)));
       }, 880);
     }
-    if (shot.notes.some((note) => note.text === "Head!")) setMessage("Headshots. The body doesn't care.");
-    else if (shot.popped) setMessage("Down. Another one popped up.");
-    else if (shot.notes.some((note) => note.boom)) setMessage("That one is done.");
+    if (shot.notes.some((note) => note.text === "Armor")) setMessage("Only the pink nose. The rest is armor.");
+    else if (shot.popped) setMessage("It ducked into the hole and popped up over there.");
+    else if (shot.notes.some((note) => note.boom)) setMessage("That one's cleared.");
+    else if (shot.notes.some((note) => note.critterId)) setMessage("Hit. Keep matching under it.");
+    else if (shot.notes.length > 0) setMessage("Nothing in that column. Match under what's up there.");
     return yardAlive(shot.critters) === 0;
   }
 
@@ -600,7 +602,11 @@ export function useWeekendJoe() {
     setYardSync(opening);
     setShots([]);
     const hasGopher = opening.some((critter) => critter.kind === "gopher");
-    setMessage(hasGopher ? `${nextLevel.blurb} Pink nose only.` : nextLevel.blurb);
+    setMessage(
+      hasGopher
+        ? "Match under a column. The shot goes straight up. Only the pink nose counts."
+        : "Match under a column. The shot goes straight up. Clear the yard.",
+    );
     setScreen("play");
     setPhase("busy");
     const base = piecesFromGrid(grid).map((piece) => ({ ...piece, scale: 0.3 }));

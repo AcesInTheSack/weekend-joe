@@ -386,6 +386,33 @@
     0 6px 0 rgb(23 51 36 / 16%);
 }
 
+.yard-goal {
+  position: absolute;
+  z-index: 8;
+  top: 0.35rem;
+  left: 0.55rem;
+  right: 0.55rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.45rem;
+  pointer-events: none;
+  color: #fff6e4;
+  text-shadow: 0 2px 0 #1c140f;
+}
+
+.yard-goal b {
+  font-size: 0.92rem;
+  line-height: 1;
+}
+
+.yard-goal span {
+  font-size: 0.68rem;
+  font-weight: 800;
+  text-align: right;
+  line-height: 1.15;
+}
+
 .yard-holes span {
   position: absolute;
   bottom: 0.28rem;
@@ -471,9 +498,10 @@
   background: #1c140f;
   color: #fff6e4;
   border-radius: 999px;
-  font-size: 0.68rem;
+  font-size: 0.62rem;
   line-height: 1.2;
   padding: 0 0.28rem;
+  white-space: nowrap;
   z-index: 4;
 }
 
