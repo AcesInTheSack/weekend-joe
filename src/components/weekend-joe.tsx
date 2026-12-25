@@ -23,7 +23,7 @@ export function WeekendJoe() {
         {game.screen === "title" ? (
           <section className="screen title-screen">
             <div className="hero-stack">
-              <img className="hero-joe" src={art("art/joe.png")} alt="Weekend Joe holding a spatula" />
+              <img className="hero-joe" src={art("art/joe-hero.png")} alt="Weekend Joe, rosy cheeks, waving with a burger" />
               <h1 className="wordmark">
                 Weekend Joe
                 <span>Building the Weekend</span>
