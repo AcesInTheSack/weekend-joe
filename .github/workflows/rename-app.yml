@@ -1,0 +1,67 @@
+name: Rename app
+
+on:
+  workflow_dispatch:
+
+jobs:
+  rename:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pyjwt cryptography
+      - name: Set the store name to Weekend Joe
+        env:
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          ASC_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
+        run: |
+          python - << 'PY'
+          import os, time, json, urllib.request, urllib.error
+          import jwt
+          KEY_ID, ISSUER, KEY = os.environ["ASC_KEY_ID"], os.environ["ASC_ISSUER_ID"], os.environ["ASC_KEY"]
+          BASE = "https://api.appstoreconnect.apple.com"
+          NAME = "Weekend Joe"
+          SUB = "Building the Weekend"
+
+          def token():
+              now = int(time.time())
+              return jwt.encode({"iss": ISSUER, "iat": now, "exp": now + 900, "aud": "appstoreconnect-v1"}, KEY, algorithm="ES256", headers={"kid": KEY_ID, "typ": "JWT"})
+
+          def call(method, path, body=None):
+              data = None if body is None else json.dumps(body).encode()
+              req = urllib.request.Request(BASE + path, data=data, method=method, headers={"Authorization": "Bearer " + token(), "Content-Type": "application/json"})
+              try:
+                  with urllib.request.urlopen(req) as r:
+                      raw = r.read().decode()
+                      return r.status, json.loads(raw) if raw else {}
+              except urllib.error.HTTPError as e:
+                  return e.code, e.read().decode()
+
+          status, apps = call("GET", "/v1/apps?filter[bundleId]=com.acesinthesack.weekendjoe")
+          app = apps["data"][0]
+          aid = app["id"]
+          print("before_app", app["attributes"].get("name"), app["attributes"].get("bundleId"))
+          status, patched = call("PATCH", f"/v1/apps/{aid}", {"data": {"type": "apps", "id": aid, "attributes": {"name": NAME}}})
+          print("patch_app", status, patched if isinstance(patched, str) else patched.get("data", {}).get("attributes", {}).get("name"))
+          status, infos = call("GET", f"/v1/apps/{aid}/appInfos?include=appInfoLocalizations")
+          print("app_infos_status", status)
+          included = infos.get("included") or [] if isinstance(infos, dict) else []
+          locs = [item for item in included if item.get("type") == "appInfoLocalizations"]
+          if not locs and isinstance(infos, dict):
+              for info in infos.get("data") or []:
+                  st, got = call("GET", f"/v1/appInfos/{info['id']}/appInfoLocalizations")
+                  print("loc_fetch", st)
+                  if isinstance(got, dict):
+                      locs.extend(got.get("data") or [])
+          for loc in locs:
+              attrs = loc.get("attributes") or {}
+              print("before_loc", attrs.get("locale"), attrs.get("name"), attrs.get("subtitle"))
+              status, result = call("PATCH", f"/v1/appInfoLocalizations/{loc['id']}", {
+                  "data": {"type": "appInfoLocalizations", "id": loc["id"], "attributes": {"name": NAME, "subtitle": SUB}}
+              })
+              after = result.get("data", {}).get("attributes", {}) if isinstance(result, dict) else result
+              print("patch_loc", status, after if isinstance(after, str) else (after.get("name"), after.get("subtitle")))
+          print("DONE")
+          PY
