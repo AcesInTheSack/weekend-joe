@@ -140,6 +140,7 @@ export function useWeekendJoe() {
   const [yard, setYard] = useState<Critter[]>([]);
   const [shots, setShots] = useState<Shot[]>([]);
   const [shaking, setShaking] = useState(false);
+  const [joeSmash, setJoeSmash] = useState(0);
   const [result, setResult] = useState<Result | null>(null);
   const [save, setSave] = useState<SaveData>(emptySave);
   const [settledTick, setSettledTick] = useState(0);
@@ -202,7 +203,10 @@ export function useWeekendJoe() {
     }
     if (shot.notes.some((note) => note.text === "Armor")) setMessage("Only the pink nose. The rest is armor.");
     else if (shot.popped) setMessage("It ducked into the hole and popped up over there.");
-    else if (shot.notes.some((note) => note.boom)) setMessage("That one's cleared.");
+    else if (shot.notes.some((note) => note.boom)) {
+      setMessage("That one's cleared.");
+      smashJoe();
+    }
     else if (shot.notes.some((note) => note.critterId)) setMessage("Hit. Keep matching under it.");
     else if (shot.notes.length > 0) setMessage("Nothing in that column. Match under what's up there.");
     return yardAlive(shot.critters) === 0;
@@ -265,6 +269,24 @@ export function useWeekendJoe() {
       writeSave(next);
       return next;
     });
+  }
+
+  function dismissBrief() {
+    setSave((prev) => {
+      if (prev.yardBriefed) return prev;
+      const next = { ...prev, yardBriefed: true };
+      writeSave(next);
+      return next;
+    });
+  }
+
+  function smashJoe() {
+    const id = fxRef.current++;
+    setJoeSmash(id);
+    window.setTimeout(() => {
+      if (!mountedRef.current) return;
+      setJoeSmash((current) => (current === id ? 0 : current));
+    }, 1100);
   }
 
   function toggleMute() {
@@ -392,6 +414,7 @@ export function useWeekendJoe() {
       else if (plan.madeSpecial) setMessage(pick(SPECIAL_QUIPS));
       else if (label) setMessage(label);
       else setMessage(pick(MATCH_QUIPS));
+      if (plan.cleared.length >= 5 || chain >= 3) smashJoe();
 
       scoreRef.current += plan.score;
       setScore(scoreRef.current);
@@ -737,6 +760,7 @@ export function useWeekendJoe() {
     save,
     yard,
     shots,
+    joeSmash,
     yardLeft: yardAlive(yard),
     goalPct: Math.min(100, Math.round((score / Math.max(1, level.goal)) * 100)),
     toggleMute,
@@ -749,6 +773,7 @@ export function useWeekendJoe() {
     onPointerUp,
     dismissFloater,
     dismissSpark,
+    dismissBrief,
     setShaking,
     resumeAudio,
   };

@@ -7,6 +7,7 @@ export type SaveData = {
   best: number;
   lifetime: number;
   muted: boolean;
+  yardBriefed: boolean;
 };
 
 const KEY = "weekend-joe-save-v1";
@@ -18,6 +19,7 @@ export const emptySave = (): SaveData => ({
   best: 0,
   lifetime: 0,
   muted: false,
+  yardBriefed: false,
 });
 
 export function loadSave(): SaveData {
@@ -41,6 +43,7 @@ export function loadSave(): SaveData {
       best: Math.max(0, Math.floor(parsed.best ?? 0)),
       lifetime: Math.max(0, Math.floor(parsed.lifetime ?? 0)),
       muted: Boolean(parsed.muted),
+      yardBriefed: Boolean(parsed.yardBriefed),
     };
   } catch {
     return emptySave();

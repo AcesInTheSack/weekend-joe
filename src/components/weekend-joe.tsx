@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { ChevronLeft, Lock, Play, RotateCcw, Star, Volume2, VolumeX } from "lucide-react";
 import { art } from "@/game/assets";
 import { BACKYARD_CHAPTERS, CHAPTER_SIZE, LEVELS } from "@/game/levels";
@@ -6,6 +7,7 @@ import type { Critter } from "@/game/yard";
 
 export function WeekendJoe() {
   const game = useWeekendJoe();
+  const [help, setHelp] = useState(false);
   const total = LEVELS.length;
   const done = game.save.stars.filter((star) => star > 0).length;
   const lowMoves = game.moves <= 5;
@@ -23,7 +25,7 @@ export function WeekendJoe() {
         {game.screen === "title" ? (
           <section className="screen title-screen">
             <div className="hero-stack">
-              <img className="hero-joe" src={art("art/joe-hero.png")} alt="Weekend Joe, rosy cheeks, waving with a burger" />
+              <img className="hero-joe" src={art("art/joe.png")} alt="Weekend Joe" />
               <h1 className="wordmark">
                 Weekend Joe
                 <span>Building the Weekend</span>
@@ -46,7 +48,7 @@ export function WeekendJoe() {
                 </li>
                 <li>
                   <span className="step-num">3</span>
-                  Matches shoot up their own column. Clear the yard to finish.
+                  Matches shoot up their column. Clear the weed, the wasp, and the gopher's pink nose.
                 </li>
               </ol>
               <div className="actions">
@@ -184,7 +186,7 @@ export function WeekendJoe() {
               <img className="joe-chip" src={art("art/joe.png")} alt="" />
               <p aria-live="polite">{game.message}</p>
             </div>
-            <YardFight critters={game.yard} shots={game.shots} />
+            <YardFight critters={game.yard} shots={game.shots} onHelp={() => setHelp(true)} />
             <div className="board-wrap">
               <div className={game.shaking ? "board-shell is-shaking" : "board-shell"}>
                 <div className="board">
@@ -234,6 +236,20 @@ export function WeekendJoe() {
                 </div>
               </div>
             </div>
+            {game.joeSmash ? (
+              <div className="joe-smash" key={game.joeSmash}>
+                <img src={art("art/joe-thumbs.png")} alt="" />
+                <b>Weekend Joe</b>
+              </div>
+            ) : null}
+            {game.screen === "play" && !game.result && (help || !game.save.yardBriefed) ? (
+              <YardBrief
+                onClose={() => {
+                  setHelp(false);
+                  game.dismissBrief();
+                }}
+              />
+            ) : null}
             {game.result ? (
               <div className="modal-back">
                 <div className="modal" role="dialog" aria-modal="true" aria-labelledby="result-title">
@@ -275,16 +291,27 @@ export function WeekendJoe() {
   );
 }
 
-function YardFight({ critters, shots }: { critters: Critter[]; shots: Shot[] }) {
+function YardFight({
+  critters,
+  shots,
+  onHelp,
+}: {
+  critters: Critter[];
+  shots: Shot[];
+  onHelp: () => void;
+}) {
   return (
     <div
       className={shots.some((shot) => shot.boom) ? "yard-fight is-hot" : "yard-fight"}
-      aria-label="Clear the yard. A match shoots up its own column."
+      aria-label="The yard. Match a column to shoot straight up. Clear the weed, the wasp, and the gopher's pink nose."
     >
       <div className="yard-goal">
         <b>Clear the yard</b>
         <span>Match the column under them</span>
       </div>
+      <button className="yard-help" type="button" onClick={onHelp} aria-label="What am I looking at">
+        ?
+      </button>
       <div className="yard-holes" aria-hidden="true">
         <span />
         <span />
@@ -297,7 +324,12 @@ function YardFight({ critters, shots }: { critters: Critter[]; shots: Shot[] }) 
               className={col === critter.head ? "seg seg-head" : "seg"}
               style={{ ["--col" as string]: String(col) }}
             >
-              {col === critter.head ? <b className="hp">Nose {critter.hp}</b> : null}
+              {col === critter.head ? (
+                <>
+                  <img className="critter-art" src={art("art/yard-gopher.png")} alt="" />
+                  <b className="hp">Nose {critter.hp}</b>
+                </>
+              ) : null}
             </div>
           ))
         ) : (
@@ -306,6 +338,11 @@ function YardFight({ critters, shots }: { critters: Critter[]; shots: Shot[] }) 
             className={`critter critter-${critter.kind}`}
             style={{ ["--col" as string]: String(critter.head) }}
           >
+            <img
+              className="critter-art"
+              src={critter.kind === "wasp" ? art("art/yard-wasp.png") : art("art/yard-weed.png")}
+              alt=""
+            />
             <b className="hp">{critter.kind === "wasp" ? "Wasp" : "Weed"} {critter.hp}</b>
           </div>
         ),
@@ -313,6 +350,35 @@ function YardFight({ critters, shots }: { critters: Critter[]; shots: Shot[] }) 
       {shots.map((shot) => (
         <Volley key={shot.id} shot={shot} />
       ))}
+    </div>
+  );
+}
+
+function YardBrief({ onClose }: { onClose: () => void }) {
+  return (
+    <div className="modal-back">
+      <div className="modal brief" role="dialog" aria-modal="true" aria-labelledby="brief-title">
+        <h2 id="brief-title">This strip is the job</h2>
+        <p>Match tiles in a column. The shot goes straight up that same column.</p>
+        <ul className="brief-list">
+          <li>
+            <img src={art("art/yard-weed.png")} alt="" />
+            <span>Green plant. That's a weed. Knock the number to 0.</span>
+          </li>
+          <li>
+            <img src={art("art/yard-wasp.png")} alt="" />
+            <span>Yellow bug. That's a wasp. Same thing.</span>
+          </li>
+          <li>
+            <img src={art("art/yard-gopher.png")} alt="" />
+            <span>Pink nose only. The brown bars are armor and don't count.</span>
+          </li>
+        </ul>
+        <p>Clear all of them before Moves hits 0. That's the win.</p>
+        <button className="btn" type="button" onClick={onClose}>
+          Got it
+        </button>
+      </div>
     </div>
   );
 }
