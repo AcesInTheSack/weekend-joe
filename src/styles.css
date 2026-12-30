@@ -438,15 +438,7 @@
 }
 
 .seg:not(.seg-head)::after {
-  content: "Armor";
-  position: absolute;
-  left: 50%;
-  top: 0.45rem;
-  transform: translateX(-50%);
-  font-size: 0.58rem;
-  font-weight: 900;
-  color: #fff6e4;
-  text-shadow: 0 1px 0 #1c140f;
+  content: none;
 }
 
 .seg-head {
@@ -483,6 +475,11 @@
   height: 3.5rem;
   object-fit: contain;
   filter: drop-shadow(0 4px 0 rgb(20 30 16 / 40%));
+}
+
+.critter-art-bush {
+  height: 2.4rem;
+  margin-top: 0.7rem;
 }
 
 .joe-smash {
@@ -859,6 +856,22 @@
 
 .tile[data-hint="true"] .tile-face {
   animation: hint 700ms ease-in-out infinite;
+}
+
+.hint-step {
+  position: absolute;
+  z-index: 3;
+  top: 0.05rem;
+  left: 0.05rem;
+  width: 1.15rem;
+  height: 1.15rem;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  background: #ff8a2a;
+  color: #1c140f;
+  font-size: 0.78rem;
+  box-shadow: 0 2px 0 #1c140f;
 }
 
 .tile[data-land="true"] .tile-face {

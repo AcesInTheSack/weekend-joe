@@ -461,25 +461,36 @@ export function hasMove(grid: Grid) {
   return false;
 }
 
-export function findHint(grid: Grid): [Pos, Pos] | null {
+export function findBestHint(grid: Grid, preferred: number[]): [Pos, Pos] | null {
+  const want = new Set(preferred);
+  let best: { pair: [Pos, Pos]; score: number } | null = null;
+  let any: [Pos, Pos] | null = null;
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) {
       const tile = grid[r][c];
       if (!tile || tile.blocker) continue;
-      const neighborsToTry: Pos[] = [
+      for (const next of [
         { r, c: c + 1 },
         { r: r + 1, c },
-      ];
-      for (const next of neighborsToTry) {
-        if (!inBounds(next)) continue;
-        const other = grid[next.r][next.c];
-        if (!other || other.blocker) continue;
-        const swapped = swapCells(grid, { r, c }, next);
-        if (planBoard(swapped, 1, [next, { r, c }])) return [{ r, c }, next];
+      ]) {
+        if (!inBounds(next) || !grid[next.r][next.c] || grid[next.r][next.c]?.blocker) continue;
+        const from = { r, c };
+        const swapped = swapCells(grid, from, next);
+        const plan = planBoard(swapped, 1, [next, from]);
+        if (!plan) continue;
+        if (!any) any = [from, next];
+        const aimed = plan.positions.filter((pos) => want.has(pos.c)).length;
+        if (aimed === 0) continue;
+        const score = aimed * 10 + plan.cleared.length;
+        if (!best || score > best.score) best = { pair: [from, next], score };
       }
     }
   }
-  return null;
+  return best?.pair ?? any;
+}
+
+export function findHint(grid: Grid): [Pos, Pos] | null {
+  return findBestHint(grid, []);
 }
 
 export function createBoard(kinds: number, weedCount: number, rng: Rng = Math.random): Grid {

@@ -48,7 +48,7 @@ export function WeekendJoe() {
                 </li>
                 <li>
                   <span className="step-num">3</span>
-                  Matches shoot up their column. Clear the weed, the wasp, and the gopher's pink nose.
+                  Matches shoot up their column. Break the bushes. Hit the pink nose.
                 </li>
               </ol>
               <div className="actions">
@@ -329,7 +329,12 @@ function YardFight({
                   <img className="critter-art" src={art("art/yard-gopher.png")} alt="" />
                   <b className="hp">Nose {critter.hp}</b>
                 </>
-              ) : null}
+              ) : (
+                <>
+                  <img className="critter-art critter-art-bush" src={art("art/yard-weed.png")} alt="" />
+                  <b className="hp">Bush {critter.cover[critter.cols.indexOf(col)] ?? 0}</b>
+                </>
+              )}
             </div>
           ))
         ) : (
@@ -371,7 +376,7 @@ function YardBrief({ onClose }: { onClose: () => void }) {
           </li>
           <li>
             <img src={art("art/yard-gopher.png")} alt="" />
-            <span>Pink nose only. The brown bars are armor and don't count.</span>
+            <span>He hides behind bushes. Shoot a bush and it breaks. Only the pink nose knocks him out. He keeps moving, so the nose won't stay stuck.</span>
           </li>
         </ul>
         <p>Clear all of them before Moves hits 0. That's the win.</p>
@@ -457,6 +462,7 @@ function Tile({ piece, selected }: { piece: Piece; selected: boolean }) {
     >
       <div className="tile-face">
         <img src={art(`art/tile-${piece.kind}.png`)} alt="" />
+        {piece.hintStep ? <b className="hint-step">{piece.hintStep}</b> : null}
         {piece.special ? <span className="special-glint" /> : null}
       </div>
     </div>

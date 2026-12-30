@@ -19,7 +19,7 @@ import {
   collapse,
   createBoard,
   emptyGrid,
-  findHint,
+  findBestHint,
   findRuns,
   hasMove,
   inBounds,
@@ -34,7 +34,7 @@ import {
   type Special,
 } from "@/game/logic";
 import { emptySave, loadSave, writeSave, type SaveData } from "@/game/save";
-import { applyShots, makeYard, shotColor, stepYard, yardAlive, type Critter } from "@/game/yard";
+import { applyShots, aimColumns, makeYard, shotColor, stepYard, yardAlive, type Critter } from "@/game/yard";
 
 export type Piece = {
   id: number;
@@ -48,6 +48,7 @@ export type Piece = {
   scale: number;
   land: boolean;
   hint: boolean;
+  hintStep: number;
 };
 
 export type Floater = { id: number; x: number; y: number; text: string };
@@ -123,6 +124,7 @@ function pieceFrom(tile: Cell, r: number, c: number): Piece {
     scale: 1,
     land: false,
     hint: false,
+    hintStep: 0,
   };
 }
 
@@ -201,7 +203,8 @@ export function useWeekendJoe() {
         setShots((list) => list.filter((item) => !ids.has(item.id)));
       }, 880);
     }
-    if (shot.notes.some((note) => note.text === "Armor")) setMessage("Only the pink nose. The rest is armor.");
+    if (shot.notes.some((note) => note.text === "Broke")) setMessage("The bush broke. He's less hidden.");
+    else if (shot.notes.some((note) => note.text === "Bush")) setMessage("He's behind a bush. Hit that column again.");
     else if (shot.popped) setMessage("It ducked into the hole and popped up over there.");
     else if (shot.notes.some((note) => note.boom)) {
       setMessage("That one's cleared.");
@@ -225,17 +228,24 @@ export function useWeekendJoe() {
 
   useEffect(() => {
     if (phase !== "idle" || screen !== "play") return;
+    const teaching = levelRef.current < 2;
     const timer = window.setTimeout(() => {
-      const hint = findHint(gridRef.current);
+      const hint = findBestHint(gridRef.current, teaching ? aimColumns(yardRef.current) : []);
       if (!hint) return;
       const [a, b] = hint;
       setPiecesSync(
-        piecesRef.current.map((piece) => ({
-          ...piece,
-          hint: (piece.r === a.r && piece.c === a.c) || (piece.r === b.r && piece.c === b.c),
-        })),
+        piecesRef.current.map((piece) => {
+          const first = piece.r === a.r && piece.c === a.c;
+          const second = piece.r === b.r && piece.c === b.c;
+          return {
+            ...piece,
+            hint: first || second,
+            hintStep: teaching ? (first ? 1 : second ? 2 : 0) : 0,
+          };
+        }),
       );
-    }, 6500);
+      if (teaching) setMessage("Swap 1 into 2. That column shoots up.");
+    }, teaching ? 3000 : 6500);
     return () => window.clearTimeout(timer);
   }, [phase, screen, settledTick]);
 
@@ -332,7 +342,7 @@ export function useWeekendJoe() {
   }
 
   async function slide(idA: number, idB: number, toA: Pos, toB: Pos, gen: number) {
-    const base = piecesRef.current.map((piece) => ({ ...piece, hint: false }));
+    const base = piecesRef.current.map((piece) => ({ ...piece, hint: false, hintStep: 0 }));
     const startA = base.find((piece) => piece.id === idA);
     const startB = base.find((piece) => piece.id === idB);
     if (!startA || !startB) return;
@@ -380,6 +390,7 @@ export function useWeekendJoe() {
             scale: motion.fromY < 0 ? lerp(0.72, 1, t) : 1,
             land: false,
             hint: false,
+            hintStep: 0,
           })),
         );
       },
@@ -394,6 +405,7 @@ export function useWeekendJoe() {
         scale: 1,
         land: motion.fresh || motion.fromY !== motion.toY,
         hint: false,
+        hintStep: 0,
       })),
     );
   }
@@ -421,7 +433,7 @@ export function useWeekendJoe() {
       const clearedYard = blast(plan);
 
       const clearIds = new Set(plan.cleared.map((cell) => cell.id));
-      const base = piecesRef.current.map((piece) => ({ ...piece, hint: false }));
+      const base = piecesRef.current.map((piece) => ({ ...piece, hint: false, hintStep: 0 }));
       await animate(
         160,
         (t) => {
@@ -575,7 +587,7 @@ export function useWeekendJoe() {
     selectedRef.current = null;
     setSelected(null);
     const gen = ++runGen.current;
-    setPiecesSync(piecesRef.current.map((piece) => ({ ...piece, hint: false })));
+    setPiecesSync(piecesRef.current.map((piece) => ({ ...piece, hint: false, hintStep: 0 })));
 
     await slide(tileA.id, tileB.id, b, a, gen);
     if (runGen.current !== gen) return;

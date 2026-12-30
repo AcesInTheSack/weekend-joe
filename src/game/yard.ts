@@ -6,6 +6,7 @@ export type Critter = {
   id: string;
   kind: CritterKind;
   cols: number[];
+  cover: number[];
   head: number;
   hp: number;
   maxHp: number;
@@ -29,14 +30,24 @@ export function shotColor(kind: number) {
   return TILE_SHOTS[kind] ?? TILE_SHOTS[0];
 }
 
+export function aimColumns(critters: Critter[]) {
+  const nose = critters.filter((critter) => critter.kind === "gopher" && critter.hp > 0).map((critter) => critter.head);
+  if (nose.length > 0) return nose;
+  return critters.filter((critter) => critter.hp > 0).map((critter) => critter.head);
+}
+
 export function makeYard(levelIndex: number): Critter[] {
   const n = levelIndex + 1;
+  if (n === 1) return [critter("weed-a", "weed", [3], 3, 3, 1, 3, 0)];
+  if (n === 2) {
+    const gopher = critter("gopher", "gopher", [3, 4], 4, 6, 1, 7, 0);
+    return [critter("weed-a", "weed", [1], 1, 4, 1, 1, 0), gopher];
+  }
   const weedHp = 5 + Math.min(8, Math.floor(n / 2));
   const yard: Critter[] = [
     critter("weed-a", "weed", [1], 1, weedHp, 1, 1, 0),
     critter("weed-b", "weed", [6], 6, weedHp + 1, 1, 6, 0),
   ];
-  if (n === 1) yard.pop();
 
   const head = n % 2 === 0 ? 5 : 2;
   const dir: -1 | 1 = head < 4 ? -1 : 1;
@@ -58,7 +69,7 @@ export function yardAlive(critters: Critter[]) {
 }
 
 export function applyShots(critters: Critter[], hits: ColumnHit[]) {
-  const next = critters.map((critter) => ({ ...critter, cols: [...critter.cols] }));
+  const next = critters.map((critter) => ({ ...critter, cols: [...critter.cols], cover: [...critter.cover] }));
   const notes: HitNote[] = [];
   let popped = false;
 
@@ -71,7 +82,21 @@ export function applyShots(critters: Critter[], hits: ColumnHit[]) {
     }
     const critter = next[index];
     if (critter.kind === "gopher" && hit.col !== critter.head) {
-      notes.push({ col: hit.col, text: "Armor", boom: false, critterId: critter.id });
+      const at = critter.cols.indexOf(hit.col);
+      const left = Math.max(0, (critter.cover[at] ?? 0) - hit.power);
+      if (left <= 0) {
+        next[index] = {
+          ...critter,
+          cols: critter.cols.filter((_, index) => index !== at),
+          cover: critter.cover.filter((_, index) => index !== at),
+        };
+        notes.push({ col: hit.col, text: "Broke", boom: false, critterId: critter.id });
+      } else {
+        const cover = [...critter.cover];
+        cover[at] = left;
+        next[index] = { ...critter, cover };
+        notes.push({ col: hit.col, text: "Bush", boom: false, critterId: critter.id });
+      }
       continue;
     }
     const hp = Math.max(0, critter.hp - hit.power);
@@ -90,21 +115,38 @@ export function applyShots(critters: Critter[], hits: ColumnHit[]) {
 
 export function stepYard(critters: Critter[]) {
   let popped = false;
+  const occupied = new Set(critters.filter((critter) => critter.hp > 0).map((critter) => critter.head));
   const next = critters.map((critter) => {
-    if (critter.kind !== "gopher" || critter.hp <= 0) return critter;
-    const head = critter.head + critter.dir;
-    if (critter.head === critter.hole || head < 0 || head >= COLS) {
-      if (critter.escapes <= 0) return critter;
+    if (critter.hp <= 0) return critter;
+    if (critter.kind === "gopher" && critter.head === critter.hole && critter.escapes > 0) {
       popped = true;
-      return respawn(critter);
+      occupied.delete(critter.head);
+      const born = respawn(critter);
+      occupied.add(born.head);
+      return born;
     }
-    return {
-      ...critter,
-      cols: critter.cols.map((col) => col + critter.dir),
-      head,
-    };
+    occupied.delete(critter.head);
+    const moved = pace(critter, occupied);
+    occupied.add(moved.head);
+    return moved;
   });
   return { critters: next, popped };
+}
+
+function pace(critter: Critter, occupied: Set<number>): Critter {
+  const step = (dir: -1 | 1) => {
+    const head = critter.head + dir;
+    const cols = critter.cols.map((col) => col + dir);
+    if (head < 0 || head >= COLS || cols.some((col) => col < 0 || col >= COLS)) return null;
+    if (occupied.has(head)) return null;
+    return { head, cols, dir };
+  };
+  const forward = step(critter.dir);
+  if (forward) return { ...critter, ...forward };
+  const back = (critter.dir === 1 ? -1 : 1) as -1 | 1;
+  const turned = step(back);
+  if (turned) return { ...critter, ...turned };
+  return { ...critter, dir: back };
 }
 
 function pickTarget(critters: Critter[], col: number) {
@@ -132,6 +174,7 @@ function respawn(critter: Critter): Critter {
     hp: Math.max(6, critter.maxHp - 2),
     maxHp: Math.max(6, critter.maxHp - 2),
     escapes: critter.escapes - 1,
+    cover: coverFor(cols, head),
   };
 }
 
@@ -145,5 +188,9 @@ function critter(
   hole: number,
   escapes: number,
 ): Critter {
-  return { id, kind, cols, head, hp, maxHp: hp, dir, hole, escapes };
+  return { id, kind, cols, cover: coverFor(cols, head), head, hp, maxHp: hp, dir, hole, escapes };
+}
+
+function coverFor(cols: number[], head: number) {
+  return cols.map((col) => (col === head ? 0 : 4));
 }
