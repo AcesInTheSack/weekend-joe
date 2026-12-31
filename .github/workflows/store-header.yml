@@ -1,0 +1,172 @@
+name: Store header
+
+on:
+  workflow_dispatch:
+
+jobs:
+  header:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pyjwt cryptography
+      - name: Upload the product page header
+        env:
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          ASC_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
+        run: |
+          python - << 'PY'
+          import os, time, json, urllib.request, urllib.error
+          import jwt
+          KEY_ID, ISSUER, KEY = os.environ["ASC_KEY_ID"], os.environ["ASC_ISSUER_ID"], os.environ["ASC_KEY"]
+          BASE = "https://api.appstoreconnect.apple.com"
+          PATH = "store-assets/weekend-joe-header.png"
+
+          def token():
+              now = int(time.time())
+              return jwt.encode({"iss": ISSUER, "iat": now, "exp": now + 1100, "aud": "appstoreconnect-v1"}, KEY, algorithm="ES256", headers={"kid": KEY_ID, "typ": "JWT"})
+
+          def call(method, path, body=None, raw=None, headers=None):
+              data = raw if raw is not None else (None if body is None else json.dumps(body).encode())
+              hdrs = {"Authorization": "Bearer " + token()}
+              if body is not None:
+                  hdrs["Content-Type"] = "application/json"
+              if headers:
+                  hdrs.update(headers)
+              req = urllib.request.Request(BASE + path, data=data, method=method, headers=hdrs)
+              try:
+                  with urllib.request.urlopen(req, timeout=120) as r:
+                      blob = r.read()
+                      return r.status, json.loads(blob.decode()) if blob else {}
+              except urllib.error.HTTPError as e:
+                  return e.code, e.read().decode()
+
+          def put(url, payload, headers):
+              req = urllib.request.Request(url, data=payload, method="PUT", headers=headers)
+              try:
+                  with urllib.request.urlopen(req, timeout=180) as r:
+                      return r.status
+              except urllib.error.HTTPError as e:
+                  print("PUT", e.code, e.read()[:300])
+                  return e.code
+
+          status, apps = call("GET", "/v1/apps?filter[bundleId]=com.acesinthesack.weekendjoe")
+          app = apps["data"][0]
+          aid = app["id"]
+          print("app", aid, app["attributes"].get("name"))
+
+          status, versions = call("GET", f"/v1/apps/{aid}/appStoreVersions?filter[platform]=IOS&limit=8")
+          print("versions", status)
+          version = None
+          for item in versions.get("data") or []:
+              attrs = item["attributes"]
+              print(" version", attrs.get("versionString"), attrs.get("appStoreState"), item["id"])
+              if version is None or attrs.get("appStoreState") not in ("READY_FOR_SALE", "REPLACED_WITH_NEW_VERSION"):
+                  if attrs.get("appStoreState") not in ("READY_FOR_SALE", "REPLACED_WITH_NEW_VERSION"):
+                      version = item
+          if version is None:
+              version = (versions.get("data") or [None])[0]
+          vid = version["id"]
+          print("using", version["attributes"].get("versionString"), version["attributes"].get("appStoreState"), vid)
+
+          status, locs = call("GET", f"/v1/appStoreVersions/{vid}/appStoreVersionLocalizations")
+          loc = None
+          for item in locs.get("data") or []:
+              print(" loc", item["attributes"].get("locale"), item["id"])
+              if item["attributes"].get("locale") == "en-US":
+                  loc = item
+          if loc is None:
+              loc = locs["data"][0]
+          lid = loc["id"]
+
+          status, library = call("GET", f"/v1/apps/{aid}/assetLibrary")
+          print("library", status, library if isinstance(library, str) else library.get("data", {}).get("id"))
+          lib_id = library["data"]["id"]
+
+          blob = open(PATH, "rb").read()
+          stamp = time.strftime("%Y%m%d-%H%M%S")
+          status, reserved = call("POST", "/v1/appAssetLibraryImages", {
+              "data": {
+                  "type": "appAssetLibraryImages",
+                  "attributes": {
+                      "category": "CREATIVE_ASSETS",
+                      "fileName": "weekend-joe-header.png",
+                      "fileSize": len(blob),
+                      "referenceName": f"Weekend Joe header {stamp}",
+                  },
+                  "relationships": {
+                      "assetLibrary": {"data": {"type": "appAssetLibraries", "id": lib_id}}
+                  },
+              }
+          })
+          print("reserve", status)
+          if not isinstance(reserved, dict) or "data" not in reserved:
+              print(reserved)
+              raise SystemExit(1)
+          image = reserved["data"]
+          iid = image["id"]
+          ops = image["attributes"].get("uploadOperations") or []
+          print("parts", len(ops), "id", iid)
+          for op in ops:
+              headers = {h["name"]: h["value"] for h in op.get("requestHeaders") or []}
+              chunk = blob[op["offset"]: op["offset"] + op["length"]]
+              code = put(op["url"], chunk, headers)
+              print(" put", code, op["offset"], op["length"])
+              if code >= 300:
+                  raise SystemExit(1)
+
+          status, committed = call("PATCH", f"/v1/appAssetLibraryImages/{iid}", {
+              "data": {"type": "appAssetLibraryImages", "id": iid, "attributes": {"uploaded": True}}
+          })
+          print("commit", status, committed if isinstance(committed, str) else (committed.get("data") or {}).get("attributes", {}).get("assetDeliveryState") or (committed.get("data") or {}).get("attributes", {}).get("state"))
+
+          state = None
+          for _ in range(24):
+              time.sleep(5)
+              status, got = call("GET", f"/v1/appAssetLibraryImages/{iid}")
+              attrs = (got.get("data") or {}).get("attributes") or {} if isinstance(got, dict) else {}
+              state = attrs.get("assetDeliveryState") or attrs.get("state")
+              print("state", state)
+              if isinstance(state, dict):
+                  name = state.get("state") or state.get("name")
+                  errs = state.get("errors") or state.get("warnings")
+                  print(" detail", name, errs)
+                  if name in ("COMPLETE", "FAILED", "PREPARE_FOR_SUBMISSION", "READY_FOR_REVIEW"):
+                      state = name
+                      if errs:
+                          print(json.dumps(errs)[:1500])
+                      break
+              elif state not in (None, "AWAITING_UPLOAD", "UPLOAD_COMPLETE", "PROCESSING"):
+                  break
+          if state == "FAILED":
+              raise SystemExit(1)
+
+          status, existing = call("GET", f"/v1/appStoreVersionLocalizations/{lid}/appAssetLibraryPlacements?limit=20")
+          print("existing_placements", status)
+          if isinstance(existing, dict):
+              for item in existing.get("data") or []:
+                  kind = (item.get("attributes") or {}).get("placementType")
+                  print(" placement", kind, item["id"])
+                  if kind == "PRODUCT_PAGE_HEADER_ASSET":
+                      code, gone = call("DELETE", f"/v1/appAssetLibraryPlacements/{item['id']}")
+                      print(" deleted", code, gone if isinstance(gone, str) else "ok")
+
+          status, placed = call("POST", "/v1/appAssetLibraryPlacements", {
+              "data": {
+                  "type": "appAssetLibraryPlacements",
+                  "attributes": {"placementType": "PRODUCT_PAGE_HEADER_ASSET"},
+                  "relationships": {
+                      "appStoreVersionLocalization": {"data": {"type": "appStoreVersionLocalizations", "id": lid}},
+                      "image": {"data": {"type": "appAssetLibraryImages", "id": iid}},
+                  },
+              }
+          })
+          print("place", status)
+          print(placed if isinstance(placed, str) else json.dumps(placed)[:2000])
+          if status >= 300:
+              raise SystemExit(1)
+          print("DONE")
+          PY
