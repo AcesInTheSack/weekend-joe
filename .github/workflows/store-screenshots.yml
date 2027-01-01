@@ -1,0 +1,137 @@
+name: Store screenshots
+
+on:
+  workflow_dispatch:
+
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pyjwt cryptography
+      - name: Upload App Store screenshots
+        env:
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          ASC_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
+        run: |
+          python - << 'PY'
+          import os, time, json, hashlib, urllib.request, urllib.error
+          import jwt
+          KEY_ID, ISSUER, KEY = os.environ["ASC_KEY_ID"], os.environ["ASC_ISSUER_ID"], os.environ["ASC_KEY"]
+          BASE = "https://api.appstoreconnect.apple.com"
+          SETS = [
+              ("APP_IPHONE_61", [
+                  "store-assets/screenshots/01-title.jpg",
+                  "store-assets/screenshots/04-play.jpg",
+                  "store-assets/screenshots/02-projects.jpg",
+                  "store-assets/screenshots/03-yard-lesson.jpg",
+              ]),
+              ("APP_IPAD_PRO_3GEN_129", [
+                  "store-assets/screenshots/ipad-title.jpg",
+                  "store-assets/screenshots/ipad-play.jpg",
+              ]),
+          ]
+
+          def token():
+              now = int(time.time())
+              return jwt.encode({"iss": ISSUER, "iat": now, "exp": now + 1100, "aud": "appstoreconnect-v1"}, KEY, algorithm="ES256", headers={"kid": KEY_ID, "typ": "JWT"})
+
+          def call(method, path, body=None):
+              data = None if body is None else json.dumps(body).encode()
+              headers = {"Authorization": "Bearer " + token()}
+              if body is not None:
+                  headers["Content-Type"] = "application/json"
+              req = urllib.request.Request(BASE + path, data=data, method=method, headers=headers)
+              try:
+                  with urllib.request.urlopen(req, timeout=120) as r:
+                      raw = r.read()
+                      return r.status, json.loads(raw.decode()) if raw else {}
+              except urllib.error.HTTPError as e:
+                  return e.code, e.read().decode()
+
+          def put(url, payload, headers):
+              req = urllib.request.Request(url, data=payload, method="PUT", headers=headers)
+              try:
+                  with urllib.request.urlopen(req, timeout=180) as r:
+                      return r.status
+              except urllib.error.HTTPError as e:
+                  print("PUT", e.code, e.read()[:400])
+                  return e.code
+
+          status, apps = call("GET", "/v1/apps?filter[bundleId]=com.acesinthesack.weekendjoe")
+          aid = apps["data"][0]["id"]
+          status, versions = call("GET", f"/v1/apps/{aid}/appStoreVersions?filter[platform]=IOS&limit=8")
+          version = next(v for v in versions["data"] if v["attributes"].get("appStoreState") == "PREPARE_FOR_SUBMISSION")
+          vid = version["id"]
+          print("version", version["attributes"].get("versionString"), vid)
+          status, locs = call("GET", f"/v1/appStoreVersions/{vid}/appStoreVersionLocalizations")
+          loc = next(l for l in locs["data"] if l["attributes"].get("locale") == "en-US")
+          lid = loc["id"]
+          status, existing = call("GET", f"/v1/appStoreVersionLocalizations/{lid}/appScreenshotSets?limit=20")
+          have = {}
+          if isinstance(existing, dict):
+              for item in existing.get("data") or []:
+                  have[item["attributes"]["screenshotDisplayType"]] = item["id"]
+                  print("existing set", item["attributes"]["screenshotDisplayType"], item["id"])
+          else:
+              print("sets", status, str(existing)[:500])
+
+          failed = False
+          for display, files in SETS:
+              sid = have.get(display)
+              if not sid:
+                  status, made = call("POST", "/v1/appScreenshotSets", {
+                      "data": {
+                          "type": "appScreenshotSets",
+                          "attributes": {"screenshotDisplayType": display},
+                          "relationships": {"appStoreVersionLocalization": {"data": {"type": "appStoreVersionLocalizations", "id": lid}}},
+                      }
+                  })
+                  print("make set", display, status)
+                  if not isinstance(made, dict) or "data" not in made:
+                      print(made)
+                      failed = True
+                      continue
+                  sid = made["data"]["id"]
+              for path in files:
+                  blob = open(path, "rb").read()
+                  checksum = hashlib.md5(blob).hexdigest()
+                  status, reserved = call("POST", "/v1/appScreenshots", {
+                      "data": {
+                          "type": "appScreenshots",
+                          "attributes": {"fileName": os.path.basename(path), "fileSize": len(blob)},
+                          "relationships": {"appScreenshotSet": {"data": {"type": "appScreenshotSets", "id": sid}}},
+                      }
+                  })
+                  print("reserve", os.path.basename(path), status, len(blob))
+                  if not isinstance(reserved, dict) or "data" not in reserved:
+                      print(reserved)
+                      failed = True
+                      continue
+                  shot = reserved["data"]
+                  iid = shot["id"]
+                  for op in shot["attributes"].get("uploadOperations") or []:
+                      headers = {h["name"]: h["value"] for h in op.get("requestHeaders") or []}
+                      code = put(op["url"], blob[op["offset"]:op["offset"] + op["length"]], headers)
+                      print(" put", code, op["length"])
+                      if code >= 300:
+                          failed = True
+                  status, committed = call("PATCH", f"/v1/appScreenshots/{iid}", {
+                      "data": {"type": "appScreenshots", "id": iid, "attributes": {"uploaded": True, "sourceFileChecksum": checksum}}
+                  })
+                  state = ""
+                  if isinstance(committed, dict):
+                      attrs = (committed.get("data") or {}).get("attributes") or {}
+                      state = attrs.get("assetDeliveryState") or attrs.get("state")
+                  print("commit", os.path.basename(path), status, state)
+                  if status >= 300:
+                      print(committed if isinstance(committed, str) else json.dumps(committed)[:800])
+                      failed = True
+          print("DONE" if not failed else "FAILED")
+          if failed:
+              raise SystemExit(1)
+          PY
