@@ -1,0 +1,60 @@
+name: Store status
+
+on:
+  workflow_dispatch:
+
+jobs:
+  status:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pyjwt cryptography
+      - name: Read version state
+        env:
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          ASC_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
+        run: |
+          python - << 'PY'
+          import os, time, json, urllib.request, urllib.error
+          import jwt
+          KEY_ID, ISSUER, KEY = os.environ["ASC_KEY_ID"], os.environ["ASC_ISSUER_ID"], os.environ["ASC_KEY"]
+          BASE = "https://api.appstoreconnect.apple.com"
+          def token():
+              now = int(time.time())
+              return jwt.encode({"iss": ISSUER, "iat": now, "exp": now + 600, "aud": "appstoreconnect-v1"}, KEY, algorithm="ES256", headers={"kid": KEY_ID, "typ": "JWT"})
+          def call(path):
+              req = urllib.request.Request(BASE + path, headers={"Authorization": "Bearer " + token()})
+              try:
+                  with urllib.request.urlopen(req, timeout=60) as r:
+                      return r.status, json.loads(r.read().decode())
+              except urllib.error.HTTPError as e:
+                  return e.code, e.read().decode()[:1500]
+          status, apps = call("/v1/apps?filter[bundleId]=com.acesinthesack.weekendjoe")
+          if not isinstance(apps, dict):
+              print("apps", status, apps); raise SystemExit(1)
+          aid = apps["data"][0]["id"]
+          print("app", aid, apps["data"][0]["attributes"].get("name"))
+          status, versions = call(f"/v1/apps/{aid}/appStoreVersions?filter[platform]=IOS&limit=5")
+          for v in versions.get("data") or []:
+              a = v["attributes"]
+              print("VERSION", a.get("versionString"), a.get("appStoreState"), a.get("createdDate"), v["id"])
+              vid = v["id"]
+              s, builds = call(f"/v1/appStoreVersions/{vid}/build")
+              if isinstance(builds, dict) and builds.get("data"):
+                  b = builds["data"]
+                  ba = b.get("attributes") or {}
+                  print(" BUILD", ba.get("version"), ba.get("processingState"), ba.get("uploadedDate"))
+              else:
+                  print(" BUILD", "none", s)
+          status, reviews = call(f"/v1/apps/{aid}/reviewSubmissions?limit=5")
+          print("reviews http", status)
+          if isinstance(reviews, dict):
+              for item in reviews.get("data") or []:
+                  a = item["attributes"]
+                  print("REVIEW", a.get("state"), a.get("submittedDate"), a.get("platform"), item["id"])
+          else:
+              print(reviews)
+          PY
